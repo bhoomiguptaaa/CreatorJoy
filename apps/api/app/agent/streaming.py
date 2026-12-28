@@ -7,7 +7,7 @@ iterator the SSE route consumes.
 from __future__ import annotations
 
 import logging
-from typing import AsyncIterator
+from collections.abc import AsyncIterator
 
 from groq import AsyncGroq
 

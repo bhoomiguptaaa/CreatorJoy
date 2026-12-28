@@ -11,7 +11,7 @@ so we can emit token-level events without forcing tokens through the graph.
 
 from __future__ import annotations
 
-from typing import Literal, NotRequired, TypedDict
+from typing import Literal, TypedDict
 
 QueryClass = Literal["single_video", "comparison", "hook", "engagement_stats"]
 
