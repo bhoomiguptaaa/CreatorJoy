@@ -1,0 +1,45 @@
+{
+  "embedding_model": "BAAI/bge-small-en-v1.5",
+  "total_queries": 40,
+  "total_chunks_indexed": 18,
+  "systems": {
+    "naive_dense": {
+      "router_accuracy_pct": 100.0,
+      "heuristic_coverage_pct": 75.0,
+      "hook_dual_intro_recall_pct": 0.0,
+      "stats_zero_vector_bypass_pct": 0.0,
+      "comparison_ab_balance_pct": 100.0,
+      "comparison_evidence_hit_pct": 90.0,
+      "single_video_scoping_precision_pct": 0.0,
+      "single_video_top1_recall_pct": 50.0,
+      "single_video_topk_recall_pct": 100.0
+    },
+    "routed_dense": {
+      "router_accuracy_pct": 100.0,
+      "heuristic_coverage_pct": 75.0,
+      "hook_dual_intro_recall_pct": 100.0,
+      "stats_zero_vector_bypass_pct": 100.0,
+      "comparison_ab_balance_pct": 100.0,
+      "comparison_evidence_hit_pct": 90.0,
+      "single_video_scoping_precision_pct": 0.0,
+      "single_video_top1_recall_pct": 50.0,
+      "single_video_topk_recall_pct": 100.0
+    },
+    "routed_hybrid_rrf": {
+      "router_accuracy_pct": 100.0,
+      "heuristic_coverage_pct": 75.0,
+      "hook_dual_intro_recall_pct": 100.0,
+      "stats_zero_vector_bypass_pct": 100.0,
+      "comparison_ab_balance_pct": 100.0,
+      "comparison_evidence_hit_pct": 90.0,
+      "single_video_scoping_precision_pct": 100.0,
+      "single_video_top1_recall_pct": 80.0,
+      "single_video_topk_recall_pct": 100.0
+    }
+  },
+  "grounding_verifier": {
+    "valid_response_grounding_rate": 1.0,
+    "adversarial_invalid_caught": 2,
+    "adversarial_invalid_expected": 2
+  }
+}

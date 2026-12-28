@@ -33,7 +33,7 @@ _HOOK_PATTERNS: list[re.Pattern[str]] = [
     re.compile(r"\bhook(s)?\b", re.IGNORECASE),
     re.compile(r"\bintro(s|duction)?\b", re.IGNORECASE),
     re.compile(r"\bopening\b", re.IGNORECASE),
-    re.compile(r"\bfirst\s+\d+\s+(second|sec|s)\b", re.IGNORECASE),
+    re.compile(r"\bfirst\s+\d+\s+(seconds?|secs?|s)\b", re.IGNORECASE),
     re.compile(r"\bstart\s+of\b", re.IGNORECASE),
 ]
 
@@ -44,7 +44,7 @@ _CAUSAL_COMPARISON_PATTERNS: list[re.Pattern[str]] = [
     re.compile(r"\boutperform(ed|ing|s)?\b", re.IGNORECASE),
     re.compile(r"\b(suggest|improvement|improve)\b.*\b(based on|from|like|video)\b", re.IGNORECASE),
     re.compile(r"\bdifference\s+between\b", re.IGNORECASE),
-    re.compile(r"\bwhich\s+(video|one)\s+(is|was|performed)\s+(better|worse|more)\b", re.IGNORECASE),
+    re.compile(r"\bwhich\s+(video|one)\s+(is|was|has|had|performed)\s+(better|worse|more)\b", re.IGNORECASE),
     re.compile(r"\b(compare|vs\.?|versus)\b", re.IGNORECASE),
 ]
 
@@ -60,7 +60,7 @@ _STATS_PATTERNS: list[re.Pattern[str]] = [
 # Pure metric comparisons like "compare the engagement rate of both videos"
 # can be answered strictly from structured stats without chunk retrieval.
 _PURE_STAT_COMPARE_RE = re.compile(
-    r"\b(engagement\s+rate|view\s+count|views|likes|comments|subscribers|followers|duration|upload\s+date)\b",
+    r"\b(engagement\s+rate|view\s+count|views?|likes?|comments?|subscribers?|followers?|duration|upload\s+date)\b",
     re.IGNORECASE,
 )
 _CAUSAL_OR_CONTENT_RE = re.compile(

@@ -11,6 +11,9 @@ from app.agent import classifier
     ("question", "expected"),
     [
         ("Compare the hooks in the first 5 seconds", "hook"),
+        ("What happens in the first 15 seconds of both videos?", "hook"),
+        ("Compare follower counts between both channels", "engagement_stats"),
+        ("Which video has better pacing and editing cuts?", "comparison"),
         ("How strong is the intro of Video A?", "hook"),
         ("What happens at the opening of both videos?", "hook"),
         ("What is the engagement rate of each video?", "engagement_stats"),
