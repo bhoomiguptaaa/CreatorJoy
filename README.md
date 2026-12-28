@@ -1,66 +1,87 @@
 # CreatorJoy RAG
 
->**Paste two YouTube URLs. Ask why one outperformed the other.**
+[![CI](https://github.com/bhoomiguptaaa/CreatorJoy/actions/workflows/ci.yml/badge.svg)](https://github.com/bhoomiguptaaa/CreatorJoy/actions/workflows/ci.yml)
 
-A full-stack RAG system that ingests YouTube videos, indexes their transcripts with timestamp-aware chunks, and lets creators chat about hooks, engagement, and performance — with streaming responses, inline timestamp citations, and conversation memory across turns.
+> **Paste two YouTube URLs. Ask why one outperformed the other.**
+
+A full-stack RAG system that ingests YouTube videos, indexes timestamp-aware transcript chunks in Postgres (`pgvector` + `tsvector`), routes queries through a LangGraph `StateGraph`, verifies inline timestamp citations against retrieved bounds, and streams grounded analysis with clickable video-seek badges.
 
 ---
 
 ## What It Does
 
-- **Ingest two YouTube URLs in one step** — transcripts, channel metadata, and engagement rates are pulled and indexed in ~20 seconds, cached on first ingest.
-- **Chat with both videos simultaneously.** The system correctly handles four distinct query shapes:
-  - *Single-video* — "What did the creator say about productivity in Video A?"
-  - *Comparison* — "Why did Video A outperform Video B?"
-  - *Hook analysis* — "Compare the hooks in the first 5 seconds."
-  - *Engagement stats* — "What's the engagement rate of each?"
-- **Streaming responses with inline citations** like `[A:0:32]` — clicking one seeks the embedded player to that exact timestamp.
-- **Conversation memory across turns** — follow-up questions reference context from earlier in the thread.
+- **Ingest two YouTube URLs in one step** — pulls channel/video metadata, transcripts, and engagement rates, generates 384-dim `BAAI/bge-small-en-v1.5` embeddings locally via ONNX (`fastembed`), and caches results in Neon Postgres.
+- **Query-routed hybrid retrieval** across four query shapes:
+  - *Hook analysis* — `"Compare the hooks in the first 5 seconds."` → deterministic metadata filter on `intro_5s` / `intro_15s`.
+  - *Engagement stats* — `"What's the engagement rate of each?"` → structured SQL stats only (zero vector calls).
+  - *Comparison* — `"Why did Video A outperform Video B?"` → concurrent Hybrid RRF (`pgvector` + `tsvector`) top-k from each video.
+  - *Single-video* — `"What sponsor did Video A mention?"` → Hybrid RRF scoped directly to the referenced video.
+- **Citation-verified streaming & retrieval trace** — streams inline `[A:0:32]` clickable seek badges via SSE, then runs post-generation timestamp grounding verification and renders a collapsible retrieval trace with `retrieval_ms` and `TTFT`.
+- **Pair-scoped conversation memory** — persists turns in Postgres `chat_messages` keyed by a deterministic `thread_id` per video pair.
 
 ---
 
 ## Architecture
 
 ```
-                    ┌─────────────────────────────────────┐
-                    │          Next.js 15 (Vercel)        │
-                    │  ┌──────────┐   ┌──────────────┐    │
-                    │  │ Video A  │   │              │    │
-                    │  │  card    │   │  Chat panel  │    │
-                    │  ├──────────┤   │  (SSE)       │    │
-                    │  │ Video B  │   │              │    │
-                    │  │  card    │   │              │    │
-                    │  └──────────┘   └──────────────┘    │
-                    └────────────────┬────────────────────┘
-                                     │ HTTPS / SSE
-                    ┌────────────────▼────────────────────┐
-                    │           FastAPI (Render)          │
-                    │                                     │
-                    │   /api/ingest   /api/chat   /api/…  │
-                    │                                     │
-                    │   ┌─────────────────────────────┐   │
-                    │   │ LangGraph StateGraph        │   │
-                    │   │ classify → route →          │   │
-                    │   │ retrieve → assemble →       │   │
-                    │   │ generate (streamed)         │   │
-                    │   └─────────────────────────────┘   │
-                    └────────┬───────────────────┬────────┘
-                             │                   │
-                             ▼                   ▼
-                  ┌────────────────────┐ ┌──────────────┐
-                  │ Neon Postgres      │ │ Groq API     │
-                  │  + pgvector (HNSW) │ │  Llama 3.3   │
-                  │                    │ │  70B         │
-                  │ videos             │ │  Whisper V3  │
-                  │ chunks (vec 384)   │ └──────────────┘
-                  │ channels           │
-                  │ chat_messages      │ ┌──────────────┐
-                  └────────────────────┘ │  Transcript  │
-                                         │   cascade:   │
-                                         │ 1. yt-dlp    │
-                                         │ 2. Supadata  │
-                                         │ 3. Whisper   │
-                                         └──────────────┘
+                    ┌──────────────────────────────────────────┐
+                    │         Next.js 16 / React 19 (Vercel)   │
+                    │  ┌──────────┐   ┌────────────────────┐   │
+                    │  │ Video A  │   │ Chat Panel (SSE)   │   │
+                    │  │  Card    │   │ • Clickable [A:ts] │   │
+                    │  ├──────────┤   │ • Grounding badge  │   │
+                    │  │ Video B  │   │ • Retrieval trace  │   │
+                    │  │  Card    │   └────────────────────┘   │
+                    │  └──────────┘                            │
+                    └────────────────────┬─────────────────────┘
+                                         │ HTTPS / SSE
+                    ┌────────────────────▼─────────────────────┐
+                    │             FastAPI (Render)             │
+                    │  /api/ingest  /api/chat  /api/threads/…  │
+                    │                                          │
+                    │  ┌────────────────────────────────────┐  │
+                    │  │ LangGraph StateGraph               │  │
+                    │  │ classify → route → hybrid retrieve │  │
+                    │  │ → assemble → stream → verify       │  │
+                    │  └────────────────────────────────────┘  │
+                    └──────────┬────────────────────┬──────────┘
+                               │                    │
+                               ▼                    ▼
+                  ┌──────────────────────┐ ┌─────────────────────┐
+                  │ Neon Postgres        │ │ Groq API            │
+                  │  + pgvector (HNSW)   │ │  Llama 3.3 70B      │
+                  │  + tsvector (GIN)    │ │  Whisper Large V3   │
+                  │                      │ └─────────────────────┘
+                  │ videos               │
+                  │ chunks (vec 384+FTS) │ ┌─────────────────────┐
+                  │ channels             │ │ Transcript Cascade  │
+                  │ chat_messages        │ │ 1. YT Captions API  │
+                  └──────────────────────┘ │ 2. Supadata API     │
+                                           │ 3. yt-dlp + Whisper │
+                                           └─────────────────────┘
+```
+
+---
+
+## Evaluation Benchmark (40-Query Suite)
+
+Evaluated offline using the production `BAAI/bge-small-en-v1.5` embedding model (`fastembed`), real timestamp chunker, heuristic router, target-video detector, Reciprocal Rank Fusion (`k=60`), and grounding verifier (`apps/api/eval/run_eval.py`, 10 queries per class):
+
+| Metric | Naive Dense Top-K | Routed Dense | CreatorJoy Hybrid RRF |
+|---|---:|---:|---:|
+| Hook Dual-Intro Recall (0–15s) | 0.0% | 100.0% | **100.0%** |
+| Engagement Stats Zero-Vector Bypass | 0.0% | 100.0% | **100.0%** |
+| Comparison A/B Context Balance | 100.0% | 100.0% | **100.0%** |
+| Single-Video Target Scoping Precision | 0.0% | 0.0% | **100.0%** |
+| Single-Video Entity Top-1 Recall | 50.0% | 50.0% | **80.0%** |
+| Single-Video Entity Top-K Recall | 100.0% | 100.0% | **100.0%** |
+| Query Router Accuracy (40 queries) | — | 100.0% | **100.0%** |
+| Adversarial Citation Verification (swapped / OOB) | — | — | **2 / 2 caught (100%)** |
+
+Reproduce locally:
+
+```bash
+PYTHONPATH=apps/api python apps/api/eval/run_eval.py
 ```
 
 ---
@@ -69,81 +90,69 @@ A full-stack RAG system that ingests YouTube videos, indexes their transcripts w
 
 | Layer | Choice | Rationale |
 |---|---|---|
-| Frontend | Next.js 15 App Router | Streaming SSE consumer; native async patterns |
-| Backend | FastAPI | Async-native, clean SSE story |
-| Orchestration | LangGraph (not LangChain) | Stateful memory + checkpointing is first-class; LangChain agents are deprecated for stateful flows |
-| Embeddings | BGE-small-en-v1.5 via fastembed (384d, ONNX, local) | Free, no API key, MTEB ~62 (matches text-embedding-3-small), 4× smaller vectors → faster HNSW; ONNX runtime uses ~80 MB RAM vs ~450 MB for torch; loaded once at startup |
-| Vector DB | pgvector on Neon | One database for vectors + relational metadata + chat checkpoints; HNSW index; atomic, joinable, free |
-| Inference | Groq Llama 3.3 70B Versatile | Sub-300ms TTFT — live demo feels instant; free tier sufficient for development and demos |
-| Transcripts | 3-stage cascade: youtube-transcript-api → Supadata.ai → Groq Whisper Large V3 | Free path first, residential-IP-safe API second, paid audio fallback last ($0.04/hr) |
-| Metadata | YouTube Data API v3 (primary) → yt-dlp fallback | Official API: zero bot risk, free 10K units/day; yt-dlp fires only on quota exhaustion |
-| Hosting | Vercel + Render + Neon (all free tiers) | $0 baseline; three external API keys total |
+| Frontend | Next.js 16 (App Router) + React 19 + Tailwind CSS | Direct EventSource SSE consumption, clickable timestamp seek badges, dark/light theme |
+| Backend | FastAPI + `asyncpg` + `sse-starlette` | Async-native ingestion, concurrent DB queries (`asyncio.gather`), token-level SSE |
+| Orchestration | LangGraph `StateGraph` | Explicit routing graph (`classify → retrieve_<class> → assemble`) decoupled from token streaming |
+| Embeddings | `BAAI/bge-small-en-v1.5` via `fastembed` (384d, ONNX) | Local ONNX runtime (~80 MB RAM vs ~450 MB for PyTorch), zero embedding API cost |
+| Database & Search | Neon Postgres + `pgvector` (HNSW) + `tsvector` (GIN) | Single database for hybrid RRF search, relational video stats, and persisted chat history |
+| Inference | Groq Llama 3.3 70B Versatile | Low-latency streaming TTFT; deterministic `temperature=0` fallback classifier |
+| Metadata | YouTube Data API v3 → `yt-dlp` fallback | Official API primary (10K free units/day), `yt-dlp` client chain fallback |
+| Transcripts | `youtube-transcript-api` → Supadata API → `yt-dlp` + Groq Whisper V3 | Free native captions first, cloud-safe transcript API second, audio transcription last |
+| Quality & CI | `pytest` (36 unit tests), `ruff`, `tsc --noEmit`, GitHub Actions | Automated lint, backend unit tests, and frontend typechecking on every push/PR |
 
 ---
 
-## Design Decisions
-
-These are the four calls that distinguish this from a generic two-document RAG demo.
+## Key Engineering Decisions
 
 ### 1. Timestamp-Aware Chunking with Deterministic Intro Chunks
+`apps/api/app/services/chunker.py` preserves temporal structure by emitting three chunk types per video:
+- `intro_5s` (`0–5s`) — literal opening hook
+- `intro_15s` (`0–15s`) — extended hook setup
+- `body` — `30s` sliding windows with `5s` overlap (`25s` stride)
 
-Generic recursive-character text splitting discards the one piece of metadata a video transcript has that a document doesn't: time. The chunker emits three chunk types at ingest:
+Hook queries bypass semantic search entirely and filter `WHERE chunk_type IN ('intro_5s', 'intro_15s')`.
 
-- `intro_5s` — text covering 0–5 seconds
-- `intro_15s` — text covering 0–15 seconds
-- `body` — 30-second sliding windows with 5-second overlap
+### 2. Hybrid Search (Dense + Lexical RRF) & Query-Class Routing
+`apps/api/app/agent/classifier.py` uses deterministic heuristics first (distinguishing causal comparisons like *"Why did Video A get more views?"* from pure metric lookups like *"Compare follower counts"*) with a Groq fallback for ambiguous queries.
 
-When a user asks "compare the hooks in the first 5 seconds," the system doesn't rely on top-k semantic search to surface the intro. It metadata-filters: `WHERE chunk_type IN ('intro_5s', 'intro_15s')`. Determinism beats vibes.
+`apps/api/app/agent/retrieval.py` fuses `pgvector` cosine rankings and Postgres `to_tsvector` / `websearch_to_tsquery` lexical rankings via Reciprocal Rank Fusion (`1 / (60 + rank)`), executes comparison branches concurrently with `asyncio.gather`, and scopes single-video queries to `video_a_id` or `video_b_id` when named.
 
-### 2. Query-Class Routing Before Retrieval
+### 3. Engagement Metrics as Structured Context
+Views, likes, comments, follower counts, engagement rate, description, and tags are injected verbatim as JSON blocks from the `videos` table — never embedded as transcript chunks.
 
-Naive RAG (embed query → top-k → stuff into prompt) breaks on three of the four query shapes this product needs. Every incoming question is classified and routed to a specialized retrieval strategy:
-
-| Class | Retrieval Strategy | Reason |
-|---|---|---|
-| `engagement_stats` | No vector retrieval — inject `videos` row as structured JSON | The answer is a Postgres column, not a chunk |
-| `hook` | Metadata filter on `chunk_type IN ('intro_5s', 'intro_15s')` for both videos | Deterministic; tagged at ingest |
-| `comparison` | Parallel top-k: top-3 from Video A **and** top-3 from Video B | Forces balanced context; naive top-k returns asymmetric results |
-| `single_video` | Standard top-k filtered to one video | Default RAG path |
-
-Classification is hybrid: keyword heuristics first (free, fast), small Groq call as fallback for ambiguous queries (~$0.0001 each).
-
-### 3. Engagement Metrics as Structured Context, Not Chunks
-
-Views, likes, comments, follower counts, and engagement rates live in Postgres rows — never embedded, never chunk-searched. Every prompt begins with a `<video_a_stats>` and `<video_b_stats>` block of structured JSON. The LLM does arithmetic directly on these values. Embedding numbers and hoping retrieval surfaces them is the silent failure mode a naive implementation will hit.
-
-### 4. Citation-Aware Streaming
-
-The system prompt instructs Groq to emit inline citations as `[A:0:32]` while streaming. The Next.js client runs a regex over the incoming buffer and replaces matches with clickable badges that seek the embedded YouTube player to that timestamp. Conversation memory is handled by LangGraph's `PostgresSaver` checkpointer, scoped to a `thread_id` persisted in `localStorage`.
+### 4. Post-Generation Citation Grounding & Trace Telemetry
+`apps/api/app/agent/grounding.py` parses every emitted `[A:M:SS]` / `[B:M:SS]` tag after streaming completes and checks each timestamp against the retrieved chunk intervals (within a ±2s tolerance) and video duration. `/api/chat` emits `metadata` and `grounding` SSE events containing `retrieval_mode`, `retrieval_ms`, `ttft_ms`, `grounding_rate`, and any flagged unverified tags, rendered inside a collapsible **Retrieval trace** drawer in `ChatMessage.tsx`.
 
 ---
 
 ## Running Locally
 
-**Prerequisites:** Node 20+, Python 3.11+, Poetry, a Neon Postgres URL, and a Groq API key.
+**Prerequisites:** Node 20+, Python 3.11–3.12, Neon Postgres URL (`DATABASE_URL`), and Groq API key (`GROQ_API_KEY`).
 
 ```bash
 git clone https://github.com/bhoomiguptaaa/CreatorJoy.git
 cd CreatorJoy
 
-# Install frontend deps
+# 1. Frontend dependencies
 npm install
 
-# ── Backend ────────────────────────────────────────────
+# 2. Backend setup
 cd apps/api
-poetry install
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
 cp .env.example .env
-# Fill in DATABASE_URL and GROQ_API_KEY at minimum.
-# Optional: YT_COOKIES_BROWSER=firefox  (or edge / chrome)
+# Set DATABASE_URL and GROQ_API_KEY (optional: YOUTUBE_API_KEY, SUPADATA_API_KEY)
 
-# Run migrations
-poetry run psql "$DATABASE_URL" -f migrations/001_initial.sql
-poetry run psql "$DATABASE_URL" -f migrations/002_chat.sql
+# 3. Apply Postgres migrations
+psql "$DATABASE_URL" -f migrations/001_initial.sql
+psql "$DATABASE_URL" -f migrations/002_chat.sql
+psql "$DATABASE_URL" -f migrations/003_hybrid_search.sql
 
-# Start API on port 8000
-poetry run uvicorn app.main:app --reload
+# 4. Start FastAPI on port 8000
+uvicorn app.main:app --reload
 
-# ── Frontend (new terminal) ────────────────────────────
+# 5. Start Next.js (new terminal)
 cd apps/web
 cp .env.example .env.local
 # Set NEXT_PUBLIC_API_URL=http://127.0.0.1:8000
@@ -152,10 +161,16 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
-**Why the env vars matter:**
+### Running Tests, Lint & Typecheck
 
-- `YT_COOKIES_BROWSER` enables the cookies-from-browser auth strategy in the yt-dlp chain. Without it you still reach ~95% of public videos via the iOS/Android player-client fallbacks; with it you hit ~99%.
-- `NEXT_PUBLIC_API_URL` is required because Next.js's dev-server proxy buffers Server-Sent Events. `EventSource` hits the FastAPI backend directly to preserve token-by-token streaming. CORS is preconfigured on the backend for `http://localhost:3000`.
+```bash
+# Backend lint + unit tests (no live DB or Groq key required)
+ruff check apps/api/app/agent apps/api/app/routes/chat.py apps/api/app/config.py apps/api/tests apps/api/eval
+PYTHONPATH=apps/api pytest -v apps/api/tests
+
+# Frontend TypeScript check
+npm --workspace apps/web run typecheck
+```
 
 ---
 
@@ -163,116 +178,22 @@ Open [http://localhost:3000](http://localhost:3000).
 
 | Endpoint | Method | Purpose |
 |---|---|---|
-| `/api/ingest` | `POST` | `{url_a, url_b}` → ingests both videos, returns metadata |
-| `/api/videos/{video_id}` | `GET` | Cached metadata fetch |
-| `/api/chat` | `GET` (SSE) | `?thread_id&video_a&video_b&question` → streams tokens + citations |
-| `/api/threads/{thread_id}` | `GET` | Restore chat history on reload |
+| `/api/ingest` | `POST` | `{url_a, url_b}` → ingests both videos, returns cached/fresh metadata |
+| `/api/videos/{video_id}` | `GET` | Fetch cached video metadata |
+| `/api/chat` | `GET` (SSE) | `?thread_id&video_a_id&video_b_id&question` → streams `metadata`, `token`, `grounding`, and `done` events |
+| `/api/threads/{thread_id}` | `GET` | Restore persisted chat history from `chat_messages` |
 | `/healthz` | `GET` | Liveness check |
 
 ---
 
-## Cost Analysis at 1,000 Creators / Day
+## Cost Estimate (1,000 Creators / Day)
 
-*Assumptions: each creator analyzes 2 videos (~30 min average), 5 chat turns per session, 30% cache hit rate on repeat-popular videos.*
+*Assumptions: 2 videos (~30 min avg) per creator, 5 chat turns per session, 30% cache hit rate on repeat videos.*
 
-| Component | Per Creator | At 1K/day |
+| Component | Per Creator | At 1K / Day |
 |---|---|---|
-| Transcript (native captions) | $0 | $0 |
-| Transcript (Whisper fallback, ~10% of videos) | $0.04 × 0.1 × 0.5 hr | ~$2 |
-| Embeddings (BGE local) | $0 | $0 |
-| LLM inference (Groq Llama 3.3 70B, 5 turns × ~3K in / 500 out) | ~$0.011 | ~$11 |
-| Postgres (Neon free tier) | $0 | $0 |
-| **Total** | **~$0.013** | **~$13/day** |
-
-For reference: the same workload on GPT-4o runs ~$45/day; on GPT-4 Turbo, ~$120/day.
-
----
-
-## Scaling Limits & Migration Path
-
-The current stack handles the MVP load cleanly. Here's where each layer starts to bend and what replaces it:
-
-- **>50M vectors / >500 QPS sustained** → migrate to Qdrant; open-source, drop-in API, better filter performance than Pinecone.
-- **>10K creators/day** → introduce Redis result cache for common queries; pre-compute embeddings for popular videos asynchronously.
-- **Multi-tenant with strict isolation** → row-level security on Postgres, or separate schemas per tenant.
-
----
-
-## Production Reliability Path
-
-The MVP uses a yt-dlp strategy chain (cookies → iOS player client → Android player client → web client) for both metadata and audio. This reaches ~95% of public YouTube videos for $0 in third-party fees. It is deliberately scoped for an MVP and has three known fragility points in production:
-
-1. Browser cookies don't work in containerized environments — no installed browser to read from.
-2. Cookie files expire and require rotation infrastructure.
-3. YouTube ships new bot-detection rules frequently — even the strategy chain has an irreducible ~5% failure rate.
-
-Production splits data acquisition into two independent layers, each with paid commercial fallbacks.
-
-### Metadata Layer
-
-| Provider | Cost | Reliability | Role |
-|---|---|---|---|
-| YouTube Data API v3 | Free up to 10K units/day; ~$5/M after | 100% — official, never blocked | Primary always |
-| yt-dlp + cookie chain | Free | ~95% | Fallback on quota exhaustion |
-
-### Transcript Layer (3-Stage Cascade)
-
-| Stage | Provider | Per-Transcript Cost | Cumulative Success |
-|---|---|---|---|
-| 1 | youtube-transcript-api (rotating proxies) | $0 | ~70% |
-| 2 | Apify YouTube Transcript Scraper | ~$0.0005 | ~95% |
-| 3 | yt-dlp via Apify proxy → Groq Whisper Large V3 | ~$0.02 audio + $0.04/hr transcription | ~99.5% |
-
-**Cost with the production stack at 1K creators/day:**
-
-| Component | Daily Cost |
-|---|---|
-| YouTube Data API v3 (within free quota) | $0 |
-| Transcript stage 1 (~70%) | $0 |
-| Transcript stage 2 — Apify (~25%) | ~$0.25 |
-| Transcript stage 3 — Whisper (~5%) | ~$2.00 |
-| **Reliability uplift over MVP** | **~$2.25/day** |
-
-That's $0.00225 per creator per day for 99.5% transcript reliability. The ~$11/day LLM cost still dominates unit economics — production reliability doesn't materially change the cost story.
-
-### Why the Migration Is One PR, Not a Rewrite
-
-`services/youtube.py` and `services/transcripts.py` already separate metadata from transcripts and use a fallback structure. Production means swapping implementations behind the same interface:
-
-```python
-# Current (MVP)
-class TranscriptFetcher:
-    async def fetch(video_id) -> Transcript:
-        # 1. youtube-transcript-api
-        # 2. yt-dlp + Whisper
-
-# Production
-class TranscriptFetcher:
-    async def fetch(video_id) -> Transcript:
-        # 1. youtube-transcript-api (with proxy rotation)
-        # 2. ApifyTranscriptProvider
-        # 3. ApifyAudioDownload + AssemblyAI
-```
-
-Same interface. Same DB writes. Same caller. Behind a per-tenant feature flag, the same codebase serves a free tier (yt-dlp chain) and a paid tier (full Apify/AssemblyAI cascade) without structural change.
-
-### Operational Additions for Production
-
-- **Per-strategy success-rate monitoring** — track which stage succeeded per video; alert when stage-1 drops below 60%.
-- **Auto-failover** — disable cookies-from-browser if it returns 401 on two consecutive videos.
-- **Async ingestion** — replace the inline ingest call with a Celery + Redis job queue; return a `job_id` immediately and let the frontend poll or subscribe via SSE.
-- **Retry budget** — cap total provider spend per video at $0.50 to prevent runaway cost on adversarial inputs.
-
----
-
-## Future Work
-
-- **Multi-platform ingestion** — TikTok metadata is already supported by yt-dlp; transcripts require Whisper (no native captions). Instagram Reels needs a Meta Graph API token and is explicitly out of scope for the MVP.
-- **Cohere Rerank at retrieval time** — boosts top-k precision by ~15% for ~$0.001/query.
-- **Semantic chunking** — using transcript topic shifts (BERTopic or e5-mistral-based segmentation) as an alternative to time-based windows.
-- **Per-creator workspaces** behind Clerk auth with multi-tenant row-level security.
-- **Cohort comparison** — analyze a creator's full catalog against the platform median for their niche.
-
----
-
-
+| Transcripts (native captions + Supadata / ~10% Whisper fallback) | ~$0.002 | ~$2 |
+| Embeddings (`BAAI/bge-small-en-v1.5` local ONNX) | $0 | $0 |
+| LLM inference (Groq Llama 3.3 70B, 5 turns) | ~$0.011 | ~$11 |
+| Postgres (`pgvector` + FTS on Neon) | $0 | $0 |
+| **Total** | **~$0.013** | **~$13 / day** |
