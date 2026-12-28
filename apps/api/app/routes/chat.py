@@ -2,36 +2,40 @@
 
 Event types emitted to the client:
 
-  metadata  — sent once at the start. Payload:
-              { "query_class": "comparison", "citations": [{...}, ...] }
-              The citations array contains every chunk the LLM was given,
-              with text previews + timestamps so the frontend can resolve
-              `[A:0:32]` tags it sees in the streaming text to clickable
-              YouTube-seek badges.
+  metadata   — sent once before generation starts. Payload:
+               { "query_class", "retrieval_mode", "retrieval_ms", "citations": [...] }
 
-  token     — each delta from Groq's stream. Payload is the raw text.
+  token      — each delta from Groq's stream. Payload is raw text.
 
-  done      — terminal event when streaming finishes successfully.
+  grounding  — sent once after generation completes. Payload:
+               { "total_citations", "verified_citations", "unverified_citations",
+                 "grounding_rate", "verified_tags", "invalid_tags",
+                 "retrieval_ms", "ttft_ms", "total_ms" }
 
-  error     — terminal event if anything blows up. Payload is JSON error.
+  done       — terminal event when streaming finishes successfully.
+
+  error      — terminal event on failure. Payload is JSON error.
 """
 
 from __future__ import annotations
 
 import json
 import logging
-from typing import Any, AsyncIterator
+import time
+from collections.abc import AsyncIterator
+from typing import Any
 
 from fastapi import APIRouter, Query, Request
 from sse_starlette.sse import EventSourceResponse
 
 from app.agent.graph import build_chat_graph
+from app.agent.grounding import verify_citations
 from app.agent.memory import (
     load_history,
     save_assistant_message,
     save_user_message,
 )
-from app.agent.state import ChatState
+from app.agent.state import ChatState, QueryClass
 from app.agent.streaming import stream_completion
 from app.db import get_pool
 from app.embeddings import get_embedder
@@ -39,9 +43,16 @@ from app.embeddings import get_embedder
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
+_RETRIEVAL_MODE_BY_CLASS: dict[QueryClass, str] = {
+    "engagement_stats": "structured_stats",
+    "hook": "metadata_filter",
+    "comparison": "hybrid_rrf_parallel",
+    "single_video": "hybrid_rrf_scoped",
+}
+
 
 def _citations_payload(chunks: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Shape the chunks as the frontend expects them."""
+    """Shape retrieved chunks for the frontend citation resolver."""
     return [
         {
             "video_id": c["video_id"],
@@ -67,11 +78,12 @@ async def chat_stream(
     embedder = get_embedder(request.app)
 
     async def event_generator() -> AsyncIterator[dict[str, Any]]:
+        started_at = time.perf_counter()
         try:
             # 1. Load prior conversation
             history = await load_history(pool, thread_id)
 
-            # 2. Persist the user message immediately (so refresh shows it)
+            # 2. Persist user message immediately (so refresh shows it)
             await save_user_message(
                 pool,
                 thread_id=thread_id,
@@ -81,6 +93,7 @@ async def chat_stream(
             )
 
             # 3. Run the LangGraph: classify → route → retrieve → assemble
+            graph_start = time.perf_counter()
             graph = build_chat_graph(pool, embedder)
             initial: ChatState = {
                 "history": history,
@@ -89,33 +102,85 @@ async def chat_stream(
                 "question": question,
             }
             final = await graph.ainvoke(initial)
+            retrieval_ms = round((time.perf_counter() - graph_start) * 1000, 1)
+
+            query_class: QueryClass = final["query_class"]
+            retrieval_mode = _RETRIEVAL_MODE_BY_CLASS[query_class]
+            retrieved_chunks = final.get("chunks", [])
+            citations = _citations_payload(retrieved_chunks)
 
             # 4. Emit metadata so the frontend can resolve [A:M:SS] citations
-            citations = _citations_payload(final.get("chunks", []))
             yield {
                 "event": "metadata",
                 "data": json.dumps(
                     {
-                        "query_class": final["query_class"],
+                        "query_class": query_class,
+                        "retrieval_mode": retrieval_mode,
+                        "retrieval_ms": retrieval_ms,
                         "citations": citations,
                     }
                 ),
             }
 
-            # 5. Stream the answer
+            # 5. Stream the answer while measuring TTFT
             full_response = ""
+            ttft_ms: float | None = None
+            stream_start = time.perf_counter()
             async for token in stream_completion(final["user_messages"]):
+                if ttft_ms is None:
+                    ttft_ms = round((time.perf_counter() - stream_start) * 1000, 1)
                 full_response += token
                 yield {"event": "token", "data": token}
 
-            # 6. Persist the assistant message with the citations it had access to
+            total_ms = round((time.perf_counter() - started_at) * 1000, 1)
+
+            # 6. Verify inline citation grounding against retrieved chunks
+            video_a_meta = final.get("video_a_meta", {})
+            video_b_meta = final.get("video_b_meta", {})
+            report = verify_citations(
+                full_response,
+                retrieved_chunks,
+                video_a_duration=video_a_meta.get("duration_seconds"),
+                video_b_duration=video_b_meta.get("duration_seconds"),
+            )
+
+            logger.info(
+                "chat_telemetry %s",
+                json.dumps(
+                    {
+                        "route_class": query_class,
+                        "retrieval_mode": retrieval_mode,
+                        "chunks_retrieved": len(retrieved_chunks),
+                        "retrieval_ms": retrieval_ms,
+                        "ttft_ms": ttft_ms,
+                        "total_ms": total_ms,
+                        "citations_total": report.total_citations,
+                        "citations_verified": report.verified_citations,
+                        "grounding_rate": report.grounding_rate,
+                    }
+                ),
+            )
+
+            yield {
+                "event": "grounding",
+                "data": json.dumps(
+                    {
+                        **report.to_dict(),
+                        "retrieval_ms": retrieval_ms,
+                        "ttft_ms": ttft_ms,
+                        "total_ms": total_ms,
+                    }
+                ),
+            }
+
+            # 7. Persist the assistant message
             await save_assistant_message(
                 pool,
                 thread_id=thread_id,
                 video_a_id=video_a_id,
                 video_b_id=video_b_id,
                 content=full_response,
-                query_class=final["query_class"],
+                query_class=query_class,
                 citations=citations,
             )
 

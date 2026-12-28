@@ -31,6 +31,12 @@ export type QueryClass =
   | "hook"
   | "engagement_stats";
 
+export type RetrievalMode =
+  | "structured_stats"
+  | "metadata_filter"
+  | "hybrid_rrf_parallel"
+  | "hybrid_rrf_scoped";
+
 export interface Citation {
   video_id: string;
   video_label: "A" | "B";
@@ -40,8 +46,22 @@ export interface Citation {
   text_preview: string;
 }
 
+export interface GroundingTelemetry {
+  total_citations: number;
+  verified_citations: number;
+  unverified_citations: number;
+  grounding_rate: number;
+  verified_tags: string[];
+  invalid_tags: string[];
+  retrieval_ms?: number | null;
+  ttft_ms?: number | null;
+  total_ms?: number | null;
+}
+
 export interface ChatMetadataEvent {
   query_class: QueryClass;
+  retrieval_mode?: RetrievalMode;
+  retrieval_ms?: number;
   citations: Citation[];
 }
 
@@ -49,7 +69,10 @@ export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   query_class?: QueryClass;
+  retrieval_mode?: RetrievalMode;
+  retrieval_ms?: number;
   citations?: Citation[];
+  grounding?: GroundingTelemetry;
   // Client-only flags
   isStreaming?: boolean;
 }

@@ -19,27 +19,17 @@ interface UseChatReturn {
   newThread(): void;
 }
 
-/**
- * Chat state for the currently-loaded video pair.
- *
- * Thread IDs are keyed by the (sorted) video pair so:
- *   - Empty state (no videos) shows nothing — no leakage from prior sessions.
- *   - Loading the same pair again restores its conversation.
- *   - Loading a different pair switches to that pair's thread automatically.
- */
 export function useChat({ videoAId, videoBId }: UseChatArgs): UseChatReturn {
   const [threadId, setThreadId] = useState<string>("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const closeStreamRef = useRef<(() => void) | null>(null);
 
-  // Re-bind thread + restore history whenever the video pair changes.
   useEffect(() => {
     closeStreamRef.current?.();
     setIsStreaming(false);
 
     if (!videoAId || !videoBId) {
-      // No videos loaded — empty chat, no thread bound.
       setThreadId("");
       setMessages([]);
       return;
@@ -75,7 +65,6 @@ export function useChat({ videoAId, videoBId }: UseChatArgs): UseChatReturn {
       if (!videoAId || !videoBId || !threadId || !question.trim()) return;
       if (isStreaming) return;
 
-      // Optimistic user message + empty streaming assistant placeholder
       setMessages((prev) => [
         ...prev,
         { role: "user", content: question },
@@ -100,6 +89,8 @@ export function useChat({ videoAId, videoBId }: UseChatArgs): UseChatReturn {
             next[next.length - 1] = {
               ...last,
               query_class: meta.query_class as QueryClass,
+              retrieval_mode: meta.retrieval_mode,
+              retrieval_ms: meta.retrieval_ms,
               citations: meta.citations,
             };
           }
@@ -115,6 +106,20 @@ export function useChat({ videoAId, videoBId }: UseChatArgs): UseChatReturn {
             next[next.length - 1] = {
               ...last,
               content: last.content + tok,
+            };
+          }
+          return next;
+        });
+      });
+
+      stream.on("grounding", (telemetry) => {
+        setMessages((prev) => {
+          const next = [...prev];
+          const last = next[next.length - 1];
+          if (last && last.role === "assistant") {
+            next[next.length - 1] = {
+              ...last,
+              grounding: telemetry,
             };
           }
           return next;
@@ -161,7 +166,6 @@ export function useChat({ videoAId, videoBId }: UseChatArgs): UseChatReturn {
     setIsStreaming(false);
   }, [videoAId, videoBId]);
 
-  // Tear down any open stream when the page unmounts
   useEffect(() => {
     return () => closeStreamRef.current?.();
   }, []);

@@ -1,17 +1,11 @@
 // Typed wrapper around EventSource for the /api/chat stream.
-//
-// Usage:
-//   const stream = openChatStream(url);
-//   stream.on("metadata", (m) => ...);
-//   stream.on("token", (t) => ...);
-//   stream.on("done", () => stream.close());
-//   stream.on("fail", (e) => ...);
 
-import type { ChatMetadataEvent } from "./types";
+import type { ChatMetadataEvent, GroundingTelemetry } from "./types";
 
 type Listeners = {
   metadata?: (data: ChatMetadataEvent) => void;
   token?: (data: string) => void;
+  grounding?: (data: GroundingTelemetry) => void;
   done?: () => void;
   fail?: (error: { message: string }) => void;
 };
@@ -38,13 +32,20 @@ export function openChatStream(url: string): ChatStream {
     listeners.token?.(e.data);
   });
 
+  es.addEventListener("grounding", (e: MessageEvent) => {
+    try {
+      const data = JSON.parse(e.data) as GroundingTelemetry;
+      listeners.grounding?.(data);
+    } catch {
+      /* ignore malformed event */
+    }
+  });
+
   es.addEventListener("done", () => {
     listeners.done?.();
     es.close();
   });
 
-  // Server emits a custom "error" event with JSON. EventSource also fires
-  // 'error' on connection drops (where e.data is undefined). Distinguish.
   es.addEventListener("error", (e: MessageEvent) => {
     if (e.data) {
       try {
