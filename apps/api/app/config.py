@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     # ─── Retrieval ─────────────────────────────────────────────────────
     retrieval_top_k_single: int = 5
     retrieval_top_k_per_video: int = 3  # used for comparison queries
+    rrf_k: int = 60                     # Reciprocal Rank Fusion smoothing constant
+    hybrid_candidate_multiplier: int = 3  # candidate pool per retriever before RRF
 
     # ─── yt-dlp authentication ─────────────────────────────────────────
     # YouTube actively blocks unauthenticated yt-dlp on certain videos
