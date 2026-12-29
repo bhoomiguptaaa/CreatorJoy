@@ -9,26 +9,19 @@ import {
   Trash2,
 } from "lucide-react";
 import {
+  AUTH_CHANGED_EVENT,
+  AUTH_TOKEN_KEY,
   ApiError,
+  DEV_USER_ID_KEY,
   type ProjectAuthOptions,
   createProject,
   deleteProject,
   isDevProjectAuthEnabled,
   listProjects,
+  resolveProjectAuth,
 } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import type { ProjectItem, VideoMetadata } from "@/lib/types";
-
-const AUTH_TOKEN_KEY = "creatorjoy_auth_token";
-const DEV_USER_ID_KEY = "creatorjoy_dev_user_id";
-
-interface ClerkWindow extends Window {
-  Clerk?: {
-    session?: {
-      getToken?: () => Promise<string | null>;
-    } | null;
-  };
-}
 
 interface SavedProjectsProps {
   activeVideoA: VideoMetadata | null;
@@ -38,46 +31,6 @@ interface SavedProjectsProps {
   activeThreadId: string;
   ingesting: boolean;
   onLoadProject: (project: ProjectItem) => void;
-}
-
-async function resolveProjectAuth(): Promise<ProjectAuthOptions | null> {
-  if (typeof window === "undefined") return null;
-
-  try {
-    const clerkToken = await (window as ClerkWindow).Clerk?.session?.getToken?.();
-    if (clerkToken && clerkToken.trim()) {
-      return { bearerToken: clerkToken.trim() };
-    }
-  } catch {
-    // Ignore Clerk lookup failures when Clerk is not mounted
-  }
-
-  try {
-    const storedToken = window.localStorage.getItem(AUTH_TOKEN_KEY)?.trim();
-    if (storedToken) {
-      return { bearerToken: storedToken };
-    }
-  } catch {
-    // Ignore storage read errors
-  }
-
-  if (isDevProjectAuthEnabled()) {
-    try {
-      const devId =
-        window.localStorage.getItem(DEV_USER_ID_KEY)?.trim() ||
-        process.env.NEXT_PUBLIC_DEV_USER_ID?.trim();
-      if (devId) {
-        return { devUserId: devId };
-      }
-    } catch {
-      const envDevId = process.env.NEXT_PUBLIC_DEV_USER_ID?.trim();
-      if (envDevId) {
-        return { devUserId: envDevId };
-      }
-    }
-  }
-
-  return null;
 }
 
 export function SavedProjects({
@@ -212,6 +165,7 @@ export function SavedProjects({
     const creds: ProjectAuthOptions = { devUserId: cleaned };
     setAuth(creds);
     setDevInputOpen(false);
+    window.dispatchEvent(new Event(AUTH_CHANGED_EVENT));
     await loadProjects(creds);
   };
 
@@ -226,6 +180,7 @@ export function SavedProjects({
     setProjects([]);
     setErrorMsg(null);
     setStatus("signed_out");
+    window.dispatchEvent(new Event(AUTH_CHANGED_EVENT));
   };
 
   if (!authChecked) {

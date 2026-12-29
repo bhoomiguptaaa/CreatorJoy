@@ -42,6 +42,14 @@ class Settings(BaseSettings):
     auth_jwt_secret: str | None = None
     allow_dev_auth_header: bool = False
 
+    # ─── YouTube OAuth & Channel Retention (F8) ────────────────────────
+    google_oauth_client_id: str | None = None
+    google_oauth_client_secret: str | None = None
+    google_oauth_redirect_uri: str | None = None
+    channel_token_key: str | None = None
+    channel_oauth_state_secret: str | None = None
+    channel_stats_retention_days: int = 30
+
     # ─── Limits ────────────────────────────────────────────────────────
     max_video_duration_seconds: int = 5400  # 90 minutes
     video_cache_ttl_seconds: int = 86400    # 24 hours

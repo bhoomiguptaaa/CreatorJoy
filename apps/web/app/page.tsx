@@ -14,6 +14,7 @@ import {
 import { EmptyState } from "@/components/EmptyState";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { SavedProjects } from "@/components/SavedProjects";
+import { ConnectedChannelCard } from "@/components/ConnectedChannelCard";
 import {
   ApiError,
   buildChatUrl,
@@ -595,6 +596,8 @@ export default function Home() {
                   onLoadProject={handleLoadProject}
                 />
               )}
+
+              {!ingesting && <ConnectedChannelCard disabled={ingesting} />}
 
               {recentPairs.length > 0 && !ingesting && (
                 <div className="pt-2 space-y-2">

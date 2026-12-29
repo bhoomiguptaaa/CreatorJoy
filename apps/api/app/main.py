@@ -24,13 +24,14 @@ from app.rate_limit import RateLimitMiddleware, default_rate_limiter
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     async with db_lifespan(app), embedder_lifespan(app):
         # Mount routers after dependencies are ready
-        from app.routes import chat, ingest, projects, threads, videos
+        from app.routes import channels, chat, ingest, projects, threads, videos
 
         app.include_router(ingest.router, prefix="/api", tags=["ingest"])
         app.include_router(videos.router, prefix="/api", tags=["videos"])
         app.include_router(chat.router, prefix="/api", tags=["chat"])
         app.include_router(threads.router, prefix="/api", tags=["threads"])
         app.include_router(projects.router, prefix="/api", tags=["projects"])
+        app.include_router(channels.router, prefix="/api", tags=["channels"])
 
         yield
 

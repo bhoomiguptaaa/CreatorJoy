@@ -141,3 +141,48 @@ class ProjectOut(BaseModel):
     thread_id: str
     created_at: datetime
     updated_at: datetime
+
+
+# ─── Connected Channels (F8 OAuth) ────────────────────────────────────────
+
+
+class ChannelAuthorizeOut(BaseModel):
+    authorize_url: str
+    state: str
+
+
+class ChannelCallbackRequest(BaseModel):
+    code: str = Field(..., min_length=1, max_length=2000)
+    state: str = Field(..., min_length=1, max_length=2000)
+
+
+class ChannelConnectionOut(BaseModel):
+    id: str
+    owner_id: str
+    provider: str
+    channel_id: str
+    channel_title: str
+    scopes: list[str]
+    stats_fetched_at: datetime | None = None
+    expires_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ChannelVideoOut(BaseModel):
+    id: str
+    connection_id: str
+    video_id: str
+    title: str
+    view_count: int
+    like_count: int
+    comment_count: int
+    published_at: datetime | None = None
+    fetched_at: datetime
+    expires_at: datetime
+
+
+class ChannelSyncOut(BaseModel):
+    connection: ChannelConnectionOut
+    synced_count: int
+    videos: list[ChannelVideoOut]

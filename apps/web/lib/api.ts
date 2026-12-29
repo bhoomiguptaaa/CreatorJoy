@@ -11,6 +11,9 @@
 // CORS is preconfigured on the backend for http://localhost:3000.
 
 import type {
+  ChannelAuthorizeResponse,
+  ChannelConnection,
+  ChannelSyncResponse,
   IngestResponse,
   ProjectCreateInput,
   ProjectItem,
@@ -19,9 +22,61 @@ import type {
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "";
 
+export const AUTH_TOKEN_KEY = "creatorjoy_auth_token";
+export const DEV_USER_ID_KEY = "creatorjoy_dev_user_id";
+export const AUTH_CHANGED_EVENT = "creatorjoy-auth-changed";
+
+interface ClerkWindow extends Window {
+  Clerk?: {
+    session?: {
+      getToken?: () => Promise<string | null>;
+    } | null;
+  };
+}
+
 export interface ProjectAuthOptions {
   bearerToken?: string | null;
   devUserId?: string | null;
+}
+
+export async function resolveProjectAuth(): Promise<ProjectAuthOptions | null> {
+  if (typeof window === "undefined") return null;
+
+  try {
+    const clerkToken = await (window as ClerkWindow).Clerk?.session?.getToken?.();
+    if (clerkToken && clerkToken.trim()) {
+      return { bearerToken: clerkToken.trim() };
+    }
+  } catch {
+    // Ignore Clerk lookup failures when Clerk is not mounted
+  }
+
+  try {
+    const storedToken = window.localStorage.getItem(AUTH_TOKEN_KEY)?.trim();
+    if (storedToken) {
+      return { bearerToken: storedToken };
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+
+  if (isDevProjectAuthEnabled()) {
+    try {
+      const devId =
+        window.localStorage.getItem(DEV_USER_ID_KEY)?.trim() ||
+        process.env.NEXT_PUBLIC_DEV_USER_ID?.trim();
+      if (devId) {
+        return { devUserId: devId };
+      }
+    } catch {
+      const envDevId = process.env.NEXT_PUBLIC_DEV_USER_ID?.trim();
+      if (envDevId) {
+        return { devUserId: envDevId };
+      }
+    }
+  }
+
+  return null;
 }
 
 export function isDevProjectAuthEnabled(): boolean {
@@ -157,6 +212,78 @@ export async function deleteProject(
     },
   );
   return jsonOrThrow<{ deleted: boolean; id: string }>(res);
+}
+
+export async function getYouTubeAuthorizeUrl(
+  auth?: ProjectAuthOptions,
+  signal?: AbortSignal,
+): Promise<ChannelAuthorizeResponse> {
+  const res = await fetch(`${API_BASE}/api/channels/youtube/authorize`, {
+    headers: buildProjectAuthHeaders(auth),
+    signal,
+  });
+  return jsonOrThrow<ChannelAuthorizeResponse>(res);
+}
+
+export async function completeYouTubeCallback(
+  code: string,
+  state: string,
+  auth?: ProjectAuthOptions,
+  signal?: AbortSignal,
+): Promise<ChannelConnection> {
+  const res = await fetch(`${API_BASE}/api/channels/youtube/callback`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...buildProjectAuthHeaders(auth),
+    },
+    body: JSON.stringify({ code, state }),
+    signal,
+  });
+  return jsonOrThrow<ChannelConnection>(res);
+}
+
+export async function listConnectedChannels(
+  auth?: ProjectAuthOptions,
+  signal?: AbortSignal,
+): Promise<ChannelConnection[]> {
+  const res = await fetch(`${API_BASE}/api/channels`, {
+    headers: buildProjectAuthHeaders(auth),
+    signal,
+  });
+  return jsonOrThrow<ChannelConnection[]>(res);
+}
+
+export async function syncChannel(
+  connectionId: string,
+  auth?: ProjectAuthOptions,
+  signal?: AbortSignal,
+): Promise<ChannelSyncResponse> {
+  const res = await fetch(
+    `${API_BASE}/api/channels/${encodeURIComponent(connectionId)}/sync`,
+    {
+      method: "POST",
+      headers: buildProjectAuthHeaders(auth),
+      signal,
+    },
+  );
+  return jsonOrThrow<ChannelSyncResponse>(res);
+}
+
+export async function disconnectChannel(
+  connectionId: string,
+  auth?: ProjectAuthOptions,
+  signal?: AbortSignal,
+): Promise<{ deleted: boolean; id: string; revoked: boolean }> {
+  const res = await fetch(
+    `${API_BASE}/api/channels/${encodeURIComponent(connectionId)}`,
+    {
+      method: "DELETE",
+      headers: buildProjectAuthHeaders(auth),
+      signal,
+    },
+  );
+  return jsonOrThrow<{ deleted: boolean; id: string; revoked: boolean }>(res);
 }
 
 export { ApiError };

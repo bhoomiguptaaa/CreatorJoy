@@ -142,3 +142,40 @@ export interface ProjectCreateInput {
   video_b_url: string;
   thread_id?: string | null;
 }
+
+export interface ChannelConnection {
+  id: string;
+  owner_id: string;
+  provider: string;
+  channel_id: string;
+  channel_title: string;
+  scopes: string[];
+  stats_fetched_at?: string | null;
+  expires_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ChannelAuthorizeResponse {
+  authorize_url: string;
+  state: string;
+}
+
+export interface ChannelVideo {
+  id: string;
+  connection_id: string;
+  video_id: string;
+  title: string;
+  view_count: number;
+  like_count: number;
+  comment_count: number;
+  published_at?: string | null;
+  fetched_at: string;
+  expires_at: string;
+}
+
+export interface ChannelSyncResponse {
+  connection: ChannelConnection;
+  synced_count: number;
+  videos: ChannelVideo[];
+}
