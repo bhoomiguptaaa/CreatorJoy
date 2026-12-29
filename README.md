@@ -191,37 +191,41 @@ npm --prefix apps/web run dev
 
 ## Verification & Evaluation
 
-### Offline 40-Query Retrieval Benchmark (`apps/api/eval/`)
-Evaluated offline via `apps/api/eval/run_eval.py` (`apps/api/eval/results.json`) using `BAAI/bge-small-en-v1.5` (`40` queries across `18` indexed chunks):
+### Split-Locked 160-Query Retrieval & Router Benchmark (`apps/api/eval/`)
+Evaluated offline via `apps/api/eval/run_eval.py` (`apps/api/eval/reports/latest.json`) using `BAAI/bge-small-en-v1.5` across **20 real captioned YouTube videos** (10 disjoint pairs, `378` indexed chunks) grouped by video/pair into `train` (8 videos / 64 queries), `dev` (6 videos / 48 queries), and held-out `test` (6 videos / 48 queries, protected by `apps/api/eval/splits/test_ids.lock` SHA-256 verification and `--tune` leakage guards):
 
-| Metric | Naive Dense | Routed Dense | CreatorJoy Hybrid RRF |
+| Metric | Naive Dense | Routed Dense | Routed Hybrid RRF |
 |---|---:|---:|---:|
-| Query Router Accuracy (75.0% heuristic coverage) | 100.0% | 100.0% | **100.0%** |
-| Hook Dual-Intro Recall (`intro_5s` + `intro_15s`) | 0.0% | 100.0% | **100.0%** |
-| Engagement Stats Zero-Vector Bypass | 0.0% | 100.0% | **100.0%** |
-| Comparison A/B Balance | 100.0% | 100.0% | **100.0%** |
-| Comparison Evidence Hit | 90.0% | 90.0% | **90.0%** |
-| Single-Video Target Scoping Precision | 0.0% | 0.0% | **100.0%** |
-| Single-Video Entity Top-1 Recall | 50.0% | 50.0% | **80.0%** |
-| Single-Video Entity Top-K Recall | 100.0% | 100.0% | **100.0%** |
+| Recall@3 | 0.4069 | 0.5875 | **0.5903** |
+| Recall@5 | 0.4764 | **0.7181** | 0.7132 |
+| Recall@10 | 0.5639 | **0.7910** | 0.7861 |
+| MRR | 0.4915 | 0.6717 | **0.6819** |
+| nDCG@5 | 0.4319 | 0.6371 | **0.6443** |
+| nDCG@10 | 0.4643 | 0.6667 | **0.6715** |
+| Stats Zero-Vector Bypass | 0.0% | 100.0% | **100.0%** |
+| Single-Video Scoping Precision | 25.0% | 22.5% | **77.5%** |
 | Grounding Verifier (valid rate / adversarial caught) | — | — | **1.0 / 2 of 2 caught** |
+
+- **Offline heuristic router baseline:** accuracy `0.8562`, macro-F1 `0.8550`, heuristic coverage `0.7125` (without the production `openai/gpt-oss-20b` LLM fallback).
+- **Dev → Test generalization delta (`Routed Hybrid RRF`):** `Recall@5` `-0.0532` (`0.6736` → `0.6204`), `MRR` `-0.0852` (`0.6906` → `0.6054`), `nDCG@10` `-0.1007` (`0.6728` → `0.5721`).
+- **Recall@5/10 vs. precision trade-off:** `Routed Hybrid RRF` trails `Routed Dense` slightly on `Recall@5` (`-0.0049`) and `Recall@10` (`-0.0049`) on paraphrased `single_video` queries, while boosting early-rank precision (`Recall@3`, `MRR`, `nDCG@5/10`) and jumping single-video scoping precision from `22.5%` to `77.5%`.
 
 ### Checks & CI (`.github/workflows/ci.yml`)
 
 ```bash
-# Backend lint & unit tests (36 tests, no live DB/Groq required)
-ruff check apps/api/app/agent apps/api/app/routes/chat.py apps/api/app/config.py apps/api/tests apps/api/eval
+# Backend lint & unit tests (47 tests, no live DB/Groq required)
+ruff check apps/api/app apps/api/tests apps/api/eval
 PYTHONPATH=apps/api DATABASE_URL=postgresql://test:test@localhost:5432/creatorjoy_test GROQ_API_KEY=gsk_test pytest -v apps/api/tests
 
-# Offline retrieval benchmark
-PYTHONPATH=apps/api python apps/api/eval/run_eval.py
+# Split-locked retrieval benchmark (use --tune --split dev during tuning)
+PYTHONPATH=apps/api python apps/api/eval/run_eval.py --split all
 
 # Frontend TypeScript check & production build
 npm --prefix apps/web run typecheck
 npm --prefix apps/web run build
 ```
 
-Verified locally: `36 passed` (`pytest`), `ruff check` passed with 0 issues, `tsc --noEmit` exited `0`, and `next build` succeeded.
+Verified locally: `47 passed` (`pytest`), `ruff check` passed with 0 issues, `tsc --noEmit` exited `0`, and `next build` succeeded.
 
 ---
 
