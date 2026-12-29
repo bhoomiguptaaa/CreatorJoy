@@ -33,8 +33,7 @@ async def stream_completion(
         model=settings.groq_llm_model,
         messages=messages,  # type: ignore[arg-type]
         temperature=temperature,
-        max_completion_tokens=max_tokens,
-        extra_body={"reasoning_effort": "low"},
+        extra_body={"max_completion_tokens": max_tokens, "reasoning_effort": "low"},
         stream=True,
     )
     async for chunk in stream:

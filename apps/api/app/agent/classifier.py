@@ -139,8 +139,7 @@ async def classify_llm(question: str) -> QueryClass:
             {"role": "user", "content": question},
         ],
         temperature=0.0,
-        max_completion_tokens=256,
-        extra_body={"reasoning_effort": "low"},
+        extra_body={"max_completion_tokens": 256, "reasoning_effort": "low"},
     )
     raw = (response.choices[0].message.content or "").strip().lower()
     raw = raw.replace(".", "").replace(",", "").strip()
