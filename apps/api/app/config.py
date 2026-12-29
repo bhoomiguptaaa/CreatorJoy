@@ -36,6 +36,12 @@ class Settings(BaseSettings):
     rate_limit_ingest_per_min: int = 10
     rate_limit_chat_per_min: int = 30
 
+    # ─── Auth (Clerk / JWT) ────────────────────────────────────────────
+    clerk_jwks_url: str | None = None
+    clerk_issuer: str | None = None
+    auth_jwt_secret: str | None = None
+    allow_dev_auth_header: bool = False
+
     # ─── Limits ────────────────────────────────────────────────────────
     max_video_duration_seconds: int = 5400  # 90 minutes
     video_cache_ttl_seconds: int = 86400    # 24 hours

@@ -122,3 +122,23 @@ export interface ThreadHistoryResponse {
     created_at: string;
   }>;
 }
+
+export interface ProjectItem {
+  id: string;
+  owner_id: string;
+  title: string;
+  video_a_url: string;
+  video_b_url: string;
+  video_a_id: string;
+  video_b_id: string;
+  thread_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProjectCreateInput {
+  title: string;
+  video_a_url: string;
+  video_b_url: string;
+  thread_id?: string | null;
+}

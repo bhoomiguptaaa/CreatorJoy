@@ -81,3 +81,13 @@ export function resetThreadIdForPair(
   window.localStorage.setItem(key, id);
   return id;
 }
+
+export function setThreadIdForPair(
+  videoAId: string,
+  videoBId: string,
+  threadId: string,
+): void {
+  if (typeof window === "undefined" || !threadId) return;
+  const key = _pairKey(videoAId, videoBId);
+  window.localStorage.setItem(key, threadId);
+}

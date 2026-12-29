@@ -12,10 +12,38 @@
 
 import type {
   IngestResponse,
+  ProjectCreateInput,
+  ProjectItem,
   ThreadHistoryResponse,
 } from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "";
+
+export interface ProjectAuthOptions {
+  bearerToken?: string | null;
+  devUserId?: string | null;
+}
+
+export function isDevProjectAuthEnabled(): boolean {
+  return (
+    process.env.NODE_ENV !== "production" ||
+    process.env.NEXT_PUBLIC_ALLOW_DEV_AUTH === "true"
+  );
+}
+
+export function buildProjectAuthHeaders(
+  auth?: ProjectAuthOptions,
+): Record<string, string> {
+  const token = auth?.bearerToken?.trim();
+  if (token) {
+    return { Authorization: `Bearer ${token}` };
+  }
+  const devUserId = auth?.devUserId?.trim();
+  if (devUserId && isDevProjectAuthEnabled()) {
+    return { "X-User-Id": devUserId };
+  }
+  return {};
+}
 
 class ApiError extends Error {
   constructor(public status: number, public detail: string) {
@@ -85,6 +113,50 @@ export function buildChatUrl(params: {
     question: params.question,
   });
   return `${API_BASE}/api/chat?${qs.toString()}`;
+}
+
+export async function listProjects(
+  auth?: ProjectAuthOptions,
+  signal?: AbortSignal,
+): Promise<ProjectItem[]> {
+  const res = await fetch(`${API_BASE}/api/projects`, {
+    headers: buildProjectAuthHeaders(auth),
+    signal,
+  });
+  return jsonOrThrow<ProjectItem[]>(res);
+}
+
+export async function createProject(
+  input: ProjectCreateInput,
+  auth?: ProjectAuthOptions,
+  signal?: AbortSignal,
+): Promise<ProjectItem> {
+  const res = await fetch(`${API_BASE}/api/projects`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...buildProjectAuthHeaders(auth),
+    },
+    body: JSON.stringify(input),
+    signal,
+  });
+  return jsonOrThrow<ProjectItem>(res);
+}
+
+export async function deleteProject(
+  projectId: string,
+  auth?: ProjectAuthOptions,
+  signal?: AbortSignal,
+): Promise<{ deleted: boolean; id: string }> {
+  const res = await fetch(
+    `${API_BASE}/api/projects/${encodeURIComponent(projectId)}`,
+    {
+      method: "DELETE",
+      headers: buildProjectAuthHeaders(auth),
+      signal,
+    },
+  );
+  return jsonOrThrow<{ deleted: boolean; id: string }>(res);
 }
 
 export { ApiError };

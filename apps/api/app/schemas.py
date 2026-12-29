@@ -118,3 +118,26 @@ class ThreadHistory(BaseModel):
     video_a_id: str | None = None
     video_b_id: str | None = None
     messages: list[ThreadMessage] = []
+
+
+# ─── Projects (Saved Comparisons) ─────────────────────────────────────────
+
+
+class ProjectCreate(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    video_a_url: str = Field(..., min_length=1, max_length=500)
+    video_b_url: str = Field(..., min_length=1, max_length=500)
+    thread_id: str | None = Field(default=None, min_length=1, max_length=128)
+
+
+class ProjectOut(BaseModel):
+    id: str
+    owner_id: str
+    title: str
+    video_a_url: str
+    video_b_url: str
+    video_a_id: str
+    video_b_id: str
+    thread_id: str
+    created_at: datetime
+    updated_at: datetime

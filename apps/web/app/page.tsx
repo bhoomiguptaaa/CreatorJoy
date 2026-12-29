@@ -13,6 +13,7 @@ import {
 } from "@/components/LoadingOverlay";
 import { EmptyState } from "@/components/EmptyState";
 import { ErrorBanner } from "@/components/ErrorBanner";
+import { SavedProjects } from "@/components/SavedProjects";
 import {
   ApiError,
   buildChatUrl,
@@ -25,9 +26,10 @@ import {
   formatDuration,
   getThreadIdForPair,
   resetThreadIdForPair,
+  setThreadIdForPair,
 } from "@/lib/format";
 import { openChatStream, openIngestStream } from "@/lib/sse";
-import type { IngestResponse, VideoMetadata } from "@/lib/types";
+import type { IngestResponse, ProjectItem, VideoMetadata } from "@/lib/types";
 
 type VideoData = VideoMetadata;
 
@@ -121,15 +123,22 @@ export default function Home() {
   const finalizeIngest = async (
     res: IngestResponse,
     targetA: string,
-    targetB: string
+    targetB: string,
+    overrideThreadId?: string
   ) => {
     setVideoA(res.video_a);
     setVideoB(res.video_b);
 
-    const pairThreadId = getThreadIdForPair(
-      res.video_a.video_id,
-      res.video_b.video_id
-    );
+    const pairThreadId = overrideThreadId
+      ? overrideThreadId
+      : getThreadIdForPair(res.video_a.video_id, res.video_b.video_id);
+    if (overrideThreadId) {
+      setThreadIdForPair(
+        res.video_a.video_id,
+        res.video_b.video_id,
+        overrideThreadId
+      );
+    }
     setThreadId(pairThreadId);
 
     saveRecentPair({
@@ -163,7 +172,11 @@ export default function Home() {
     }
   };
 
-  const handleIngest = async (overrideUrlA?: string, overrideUrlB?: string) => {
+  const handleIngest = async (
+    overrideUrlA?: string,
+    overrideUrlB?: string,
+    overrideThreadId?: string
+  ) => {
     const targetA = (overrideUrlA ?? urlA).trim();
     const targetB = (overrideUrlB ?? urlB).trim();
     if (!targetA || !targetB) return;
@@ -259,7 +272,7 @@ export default function Home() {
         });
       });
 
-      await finalizeIngest(res, targetA, targetB);
+      await finalizeIngest(res, targetA, targetB, overrideThreadId);
     } catch (e) {
       setIngestError(
         e instanceof ApiError
@@ -432,6 +445,14 @@ export default function Home() {
     }
   };
 
+  const handleLoadProject = (project: ProjectItem) => {
+    void handleIngest(
+      project.video_a_url,
+      project.video_b_url,
+      project.thread_id
+    );
+  };
+
   const handleNewAnalysis = () => {
     closeStreamRef.current?.();
     closeIngestRef.current?.();
@@ -560,6 +581,18 @@ export default function Home() {
                     comments: videoB.comment_count,
                     engagementRate: videoB.engagement_rate,
                   }}
+                />
+              )}
+
+              {!ingesting && (
+                <SavedProjects
+                  activeVideoA={videoA}
+                  activeVideoB={videoB}
+                  activeUrlA={urlA}
+                  activeUrlB={urlB}
+                  activeThreadId={threadId}
+                  ingesting={ingesting}
+                  onLoadProject={handleLoadProject}
                 />
               )}
 

@@ -30,6 +30,30 @@ async def _init_connection(conn: asyncpg.Connection) -> None:
     )
 
 
+PROJECTS_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS projects (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_id    TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    video_a_url TEXT NOT NULL,
+    video_b_url TEXT NOT NULL,
+    video_a_id  TEXT NOT NULL,
+    video_b_id  TEXT NOT NULL,
+    thread_id   TEXT NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_projects_owner_created
+    ON projects(owner_id, created_at DESC);
+"""
+
+
+async def ensure_projects_table(pool: asyncpg.Pool) -> None:
+    """Idempotently ensure the projects table and owner index exist."""
+    await pool.execute(PROJECTS_SCHEMA_SQL)
+
+
 @asynccontextmanager
 async def db_lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Open and close the asyncpg pool around the app lifecycle."""
@@ -40,6 +64,7 @@ async def db_lifespan(app: FastAPI) -> AsyncIterator[None]:
         init=_init_connection,
         command_timeout=30,
     )
+    await ensure_projects_table(pool)
     app.state.db_pool = pool
     try:
         yield
