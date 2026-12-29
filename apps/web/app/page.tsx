@@ -5,7 +5,7 @@ import { Navbar } from "@/components/Navbar";
 import { VideoInputCard } from "@/components/VideoInputCard";
 import { AnalyzeButton } from "@/components/AnalyzeButton";
 import { MetricsTable } from "@/components/MetricsTable";
-import { ChatPanel } from "@/components/ChatPanel";
+import { ChatPanel, type PanelMessage } from "@/components/ChatPanel";
 import { LoadingOverlay } from "@/components/LoadingOverlay";
 import { EmptyState } from "@/components/EmptyState";
 import { ErrorBanner } from "@/components/ErrorBanner";
@@ -16,27 +16,20 @@ import type { VideoMetadata } from "@/lib/types";
 
 type VideoData = VideoMetadata;
 
-interface Message {
-  role: "user" | "assistant";
-  content: string;
-  timestamp: string;
-}
-
 export default function Home() {
   const [urlA, setUrlA] = useState("");
   const [urlB, setUrlB] = useState("");
   const [videoA, setVideoA] = useState<VideoData | null>(null);
   const [videoB, setVideoB] = useState<VideoData | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [messages, setMessages] = useState<PanelMessage[]>([]);
   const [ingesting, setIngesting] = useState(false);
   const [chatLoading, setChatLoading] = useState(false);
   const [streamEnabled, setStreamEnabled] = useState(true);
   const [ingestError, setIngestError] = useState<string | null>(null);
-  const [threadId] = useState(() => crypto.randomUUID());
+  const [threadId, setThreadId] = useState(() => crypto.randomUUID());
 
   const closeStreamRef = useRef<(() => void) | null>(null);
 
-  // Ingest handler — calls POST /api/ingest
   const handleIngest = async () => {
     if (!urlA.trim() || !urlB.trim()) return;
     setIngesting(true);
@@ -44,6 +37,7 @@ export default function Home() {
     setVideoA(null);
     setVideoB(null);
     setMessages([]);
+    setThreadId(crypto.randomUUID());
     try {
       const res = await ingestVideos(urlA, urlB);
       setVideoA(res.video_a);
@@ -59,20 +53,25 @@ export default function Home() {
     }
   };
 
-  // Chat handler — connects to GET /api/chat stream
   const handleSend = (question: string) => {
     if (!videoA || !videoB || !question.trim() || chatLoading) return;
 
-    const userMsg: Message = {
+    const now = new Date().toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
+    const userMsg: PanelMessage = {
       role: "user",
       content: question,
-      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      timestamp: now,
     };
 
-    const assistantMsg: Message = {
+    const assistantMsg: PanelMessage = {
       role: "assistant",
       content: "",
-      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      timestamp: now,
+      isStreaming: true,
     };
 
     setMessages((prev) => [...prev, userMsg, assistantMsg]);
@@ -89,6 +88,23 @@ export default function Home() {
     closeStreamRef.current = () => stream.close();
 
     let buffer = "";
+
+    stream.on("metadata", (meta) => {
+      setMessages((prev) => {
+        const next = [...prev];
+        const last = next[next.length - 1];
+        if (last && last.role === "assistant") {
+          next[next.length - 1] = {
+            ...last,
+            query_class: meta.query_class,
+            retrieval_mode: meta.retrieval_mode,
+            retrieval_ms: meta.retrieval_ms,
+            citations: meta.citations,
+          };
+        }
+        return next;
+      });
+    });
 
     stream.on("token", (tok) => {
       if (streamEnabled) {
@@ -108,20 +124,33 @@ export default function Home() {
       }
     });
 
+    stream.on("grounding", (telemetry) => {
+      setMessages((prev) => {
+        const next = [...prev];
+        const last = next[next.length - 1];
+        if (last && last.role === "assistant") {
+          next[next.length - 1] = {
+            ...last,
+            grounding: telemetry,
+          };
+        }
+        return next;
+      });
+    });
+
     stream.on("done", () => {
-      if (!streamEnabled) {
-        setMessages((prev) => {
-          const next = [...prev];
-          const last = next[next.length - 1];
-          if (last && last.role === "assistant") {
-            next[next.length - 1] = {
-              ...last,
-              content: buffer,
-            };
-          }
-          return next;
-        });
-      }
+      setMessages((prev) => {
+        const next = [...prev];
+        const last = next[next.length - 1];
+        if (last && last.role === "assistant") {
+          next[next.length - 1] = {
+            ...last,
+            content: streamEnabled ? last.content : buffer,
+            isStreaming: false,
+          };
+        }
+        return next;
+      });
       setChatLoading(false);
     });
 
@@ -133,6 +162,7 @@ export default function Home() {
           next[next.length - 1] = {
             ...last,
             content: last.content || `[error] ${err.message}`,
+            isStreaming: false,
           };
         }
         return next;
@@ -141,38 +171,43 @@ export default function Home() {
     });
   };
 
-  // Citation click handler — seek to timestamp
   const handleCitationClick = (videoLabel: "A" | "B", seconds: number) => {
-    console.log("seek", videoLabel, seconds);
-
-    // Find any embedded iframe matching the target video and send seek commands
-    const iframes = document.querySelectorAll("iframe");
     const targetVideo = videoLabel === "A" ? videoA : videoB;
-    
-    if (targetVideo) {
-      iframes.forEach((iframe) => {
-        if (iframe.src.includes(targetVideo.video_id)) {
-          iframe.contentWindow?.postMessage(
-            JSON.stringify({ event: "command", func: "seekTo", args: [seconds, true] }),
-            "*"
-          );
-          iframe.contentWindow?.postMessage(
-            JSON.stringify({ event: "command", func: "playVideo", args: [] }),
-            "*"
-          );
-        }
-      });
+    if (!targetVideo) return;
+
+    let handled = false;
+    const iframes = document.querySelectorAll("iframe");
+    iframes.forEach((iframe) => {
+      if (iframe.src.includes(targetVideo.video_id)) {
+        iframe.contentWindow?.postMessage(
+          JSON.stringify({ event: "command", func: "seekTo", args: [seconds, true] }),
+          "*"
+        );
+        iframe.contentWindow?.postMessage(
+          JSON.stringify({ event: "command", func: "playVideo", args: [] }),
+          "*"
+        );
+        handled = true;
+      }
+    });
+
+    if (!handled) {
+      const ts = Math.max(0, Math.floor(seconds));
+      window.open(
+        `https://www.youtube.com/watch?v=${targetVideo.video_id}&t=${ts}s`,
+        "_blank",
+        "noopener,noreferrer"
+      );
     }
   };
 
-  // Clear chat handler
   const handleClear = () => {
     closeStreamRef.current?.();
     setMessages([]);
     setChatLoading(false);
+    setThreadId(crypto.randomUUID());
   };
 
-  // Reset analysis handler
   const handleNewAnalysis = () => {
     closeStreamRef.current?.();
     setVideoA(null);
@@ -182,6 +217,7 @@ export default function Home() {
     setMessages([]);
     setChatLoading(false);
     setIngestError(null);
+    setThreadId(crypto.randomUUID());
   };
 
   const mapVideoMetadata = (v: VideoData | null) => {
@@ -208,26 +244,20 @@ export default function Home() {
       <LoadingOverlay visible={ingesting} />
 
       <div className="min-h-screen bg-[#F5F5F7] dark:bg-[#0a0a0f] text-gray-900 dark:text-[#F9FAFB] flex flex-col transition-colors duration-200">
-        {/* Top Navbar */}
         <Navbar
           onNewAnalysis={handleNewAnalysis}
           onExport={() => alert("Report exported successfully!")}
         />
 
-        {/* Main content grid */}
         <main className="flex-1 flex flex-col md:flex-row gap-0 overflow-hidden">
-          
-          {/* Left Column (Video Inputs + Comparison Metrics) */}
-          <aside className="w-full md:w-[28%] md:min-w-[340px] md:max-w-[440px] flex-shrink-0 border-r border-gray-200 dark:border-white/8 flex flex-col p-5 gap-4 overflow-y-auto bg-[#EEEEEF] dark:bg-[#0D0D14] justify-between h-auto md:h-[calc(100vh-3.5rem)] transition-colors duration-200">
+          <aside className="w-full md:w-[30%] md:min-w-[360px] md:max-w-[440px] flex-shrink-0 border-r border-gray-200 dark:border-white/8 flex flex-col p-5 gap-4 overflow-y-auto bg-[#EEEEEF] dark:bg-[#0D0D14] justify-between h-auto md:h-[calc(100vh-3.5rem)] transition-colors duration-200">
             <div className="space-y-4">
-              {/* Header Label */}
               <div>
                 <div className="text-[10px] font-bold uppercase tracking-widest text-gray-500 dark:text-[#6B7280] font-mono">
                   VIDEO INPUTS
                 </div>
               </div>
 
-              {/* Error Alert if ingestion fails */}
               {ingestError && (
                 <ErrorBanner
                   message={ingestError}
@@ -235,7 +265,6 @@ export default function Home() {
                 />
               )}
 
-              {/* Video Card A */}
               <VideoInputCard
                 label="A"
                 value={urlA}
@@ -245,7 +274,6 @@ export default function Home() {
                 video={mapVideoMetadata(videoA)}
               />
 
-              {/* Video Card B */}
               <VideoInputCard
                 label="B"
                 value={urlB}
@@ -255,7 +283,6 @@ export default function Home() {
                 video={mapVideoMetadata(videoB)}
               />
 
-              {/* Metrics Table */}
               {hasVideos && (
                 <MetricsTable
                   videoA={{
@@ -274,7 +301,6 @@ export default function Home() {
               )}
             </div>
 
-            {/* Analyze CTA button (always visible) */}
             <div className="pt-6">
               <AnalyzeButton
                 disabled={!urlA.trim() || !urlB.trim()}
@@ -284,7 +310,6 @@ export default function Home() {
             </div>
           </aside>
 
-          {/* Right Column (Empty State OR Active Chat Panel) */}
           <section className="flex-1 flex flex-col p-5 bg-white dark:bg-[#0A0A0F] h-auto md:h-[calc(100vh-3.5rem)] transition-colors duration-200">
             {!hasVideos ? (
               <div className="flex-1 flex flex-col items-center justify-center border border-gray-200 dark:border-white/5 border-dashed rounded-xl p-8 bg-white dark:bg-[#12121c]/30">
@@ -303,7 +328,6 @@ export default function Home() {
               />
             )}
           </section>
-
         </main>
       </div>
     </>

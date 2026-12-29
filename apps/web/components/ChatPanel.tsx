@@ -1,16 +1,17 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
-import { Send, Shield } from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { ChevronDown, ChevronRight, Send } from "lucide-react";
+import type { ChatMessage, QueryClass, RetrievalMode } from "@/lib/types";
 
-interface Message {
-  role: "user" | "assistant";
-  content: string;
+export interface PanelMessage extends ChatMessage {
   timestamp: string;
 }
 
 interface ChatPanelProps {
-  messages: Array<Message>;
+  messages: Array<PanelMessage>;
   loading?: boolean;
   streamEnabled?: boolean;
   onStreamToggle?: (v: boolean) => void;
@@ -20,41 +21,36 @@ interface ChatPanelProps {
   disabled?: boolean;
 }
 
-// Helper to parse citations like [A:0:32] or [B:1:05]
-const parseCitations = (text: string) => {
-  const regex = /\[([AB]):(\d+):(\d+)\]/g;
-  const parts = [];
-  let lastIndex = 0;
-  let match;
-
-  while ((match = regex.exec(text)) !== null) {
-    const matchIndex = match.index;
-    if (matchIndex > lastIndex) {
-      parts.push({ type: "text", content: text.substring(lastIndex, matchIndex) });
-    }
-
-    const video = match[1] as "A" | "B";
-    const minutes = parseInt(match[2], 10);
-    const seconds = parseInt(match[3], 10);
-    const totalSeconds = minutes * 60 + seconds;
-
-    parts.push({
-      type: "citation",
-      video,
-      seconds: totalSeconds,
-      raw: match[0],
-      label: `${video}:${match[2]}:${match[3].padStart(2, "0")}`,
-    });
-
-    lastIndex = regex.lastIndex;
-  }
-
-  if (lastIndex < text.length) {
-    parts.push({ type: "text", content: text.substring(lastIndex) });
-  }
-
-  return parts;
+const CLASS_LABEL: Record<QueryClass, string> = {
+  engagement_stats: "Engagement stats",
+  hook: "Hook analysis",
+  comparison: "Comparison",
+  single_video: "Single video",
 };
+
+const MODE_LABEL: Record<RetrievalMode, string> = {
+  structured_stats: "Structured SQL",
+  metadata_filter: "Intro Filter",
+  hybrid_rrf_parallel: "Hybrid RRF (A+B)",
+  hybrid_rrf_scoped: "Hybrid RRF",
+};
+
+const CITATION_RE = /\[([AB]):(\d+):(\d{1,2})\]/g;
+
+function injectCitationLinks(markdown: string): string {
+  return markdown.replace(CITATION_RE, (_raw, label: string, mm: string, ss: string) => {
+    const totalSeconds = parseInt(mm, 10) * 60 + parseInt(ss, 10);
+    const display = `${label}:${mm}:${ss.padStart(2, "0")}`;
+    return `[${display}](#cite-${label}-${totalSeconds})`;
+  });
+}
+
+function formatTs(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(s / 60);
+  const secs = s % 60;
+  return `${mins}:${secs.toString().padStart(2, "0")}`;
+}
 
 export function ChatPanel({
   messages,
@@ -67,9 +63,9 @@ export function ChatPanel({
   disabled = false,
 }: ChatPanelProps) {
   const [input, setInput] = useState("");
+  const [openTraces, setOpenTraces] = useState<Record<number, boolean>>({});
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  // Auto-scroll messages area to bottom on new messages or loading updates
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTo({
@@ -79,13 +75,10 @@ export function ChatPanel({
     }
   }, [messages, loading]);
 
-  // Update document.title on AI response states
   useEffect(() => {
-    if (loading) {
-      document.title = "● CreatorJoy — Thinking…";
-    } else {
-      document.title = "CreatorJoy — AI Video Analyzer";
-    }
+    document.title = loading
+      ? "● CreatorJoy — Thinking…"
+      : "CreatorJoy — AI Video Analyzer";
     return () => {
       document.title = "CreatorJoy — AI Video Analyzer";
     };
@@ -104,32 +97,96 @@ export function ChatPanel({
     }
   };
 
-  const renderMessageContent = (content: string) => {
-    const parts = parseCitations(content);
-    return parts.map((part, index) => {
-      if (part.type === "text") {
-        return <span key={index}>{part.content}</span>;
-      }
-
-      const colorClass = "bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-300 border-purple-200 dark:border-purple-800/30 hover:bg-purple-100 dark:hover:bg-purple-900/40 hover:text-purple-700 dark:hover:text-purple-200 transition-colors duration-150";
-
-      return (
-        <button
-          key={index}
-          onClick={() => onCitationClick?.(part.video!, part.seconds!)}
-          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-mono border cursor-pointer focus-visible:ring-2 focus-visible:ring-purple-500/50 focus-visible:outline-none ${colorClass}`}
-        >
-          {part.label}
-        </button>
-      );
-    });
-  };
+  const markdownComponents = useMemo<Components>(
+    () => ({
+      a: ({ href, children }) => {
+        if (href && href.startsWith("#cite-")) {
+          const match = /^#cite-([AB])-(\d+)$/.exec(href);
+          if (match) {
+            const video = match[1] as "A" | "B";
+            const seconds = parseInt(match[2], 10);
+            const pillClass =
+              video === "A"
+                ? "bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-700/40 hover:bg-purple-100 dark:hover:bg-purple-900/50"
+                : "bg-cyan-50 dark:bg-cyan-950/50 text-cyan-700 dark:text-cyan-300 border-cyan-200 dark:border-cyan-700/40 hover:bg-cyan-100 dark:hover:bg-cyan-900/50";
+            return (
+              <button
+                type="button"
+                onClick={() => onCitationClick?.(video, seconds)}
+                title={`Jump to Video ${video} at ${formatTs(seconds)}`}
+                className={`inline-flex items-center px-1.5 py-0.5 mx-0.5 rounded-full text-[11px] font-mono border cursor-pointer transition-colors align-baseline ${pillClass}`}
+              >
+                {children}
+              </button>
+            );
+          }
+        }
+        return (
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-purple-600 dark:text-purple-400 underline underline-offset-2 hover:opacity-80"
+          >
+            {children}
+          </a>
+        );
+      },
+      p: ({ children }) => <p className="mb-2.5 last:mb-0 leading-relaxed">{children}</p>,
+      ul: ({ children }) => <ul className="list-disc pl-5 mb-2.5 space-y-1 last:mb-0">{children}</ul>,
+      ol: ({ children }) => <ol className="list-decimal pl-5 mb-2.5 space-y-1 last:mb-0">{children}</ol>,
+      li: ({ children }) => <li className="leading-relaxed">{children}</li>,
+      strong: ({ children }) => (
+        <strong className="font-semibold text-gray-950 dark:text-white">{children}</strong>
+      ),
+      em: ({ children }) => <em className="italic text-gray-800 dark:text-white/90">{children}</em>,
+      h1: ({ children }) => <h3 className="text-sm font-semibold text-gray-950 dark:text-white mt-3 mb-1.5 first:mt-0">{children}</h3>,
+      h2: ({ children }) => <h3 className="text-sm font-semibold text-gray-950 dark:text-white mt-3 mb-1.5 first:mt-0">{children}</h3>,
+      h3: ({ children }) => <h4 className="text-xs font-semibold uppercase tracking-wider text-gray-800 dark:text-white/85 mt-3 mb-1 first:mt-0">{children}</h4>,
+      blockquote: ({ children }) => (
+        <blockquote className="border-l-2 border-purple-500/60 pl-3 my-2 text-gray-600 dark:text-white/75 italic">
+          {children}
+        </blockquote>
+      ),
+      code: ({ children }) => (
+        <code className="px-1 py-0.5 rounded bg-black/5 dark:bg-white/10 font-mono text-xs">
+          {children}
+        </code>
+      ),
+      hr: () => <hr className="my-3 border-gray-200 dark:border-white/10" />,
+      table: ({ children }) => (
+        <div className="my-3 overflow-x-auto rounded-lg border border-gray-200 dark:border-white/10">
+          <table className="w-full text-xs border-collapse text-left">{children}</table>
+        </div>
+      ),
+      thead: ({ children }) => (
+        <thead className="bg-gray-50 dark:bg-white/[0.04] text-[11px] font-mono uppercase tracking-wider text-gray-600 dark:text-white/60">
+          {children}
+        </thead>
+      ),
+      th: ({ children }) => (
+        <th className="px-3 py-2 font-semibold border-b border-gray-200 dark:border-white/10">
+          {children}
+        </th>
+      ),
+      td: ({ children }) => (
+        <td className="px-3 py-2 border-b border-gray-100 dark:border-white/5 align-top">
+          {children}
+        </td>
+      ),
+    }),
+    [onCitationClick]
+  );
 
   const suggestedPrompts = [
     "Compare hooks in first 5 seconds",
     "What's the engagement rate of each?",
     "Suggest improvements for Video B",
   ];
+
+  const lastMsg = messages[messages.length - 1];
+  const showTypingDots =
+    loading && (!lastMsg || lastMsg.role !== "assistant" || lastMsg.content.length === 0);
 
   return (
     <div className="flex flex-col h-full bg-white dark:bg-[#13131F]/40 backdrop-blur-md border border-gray-200 dark:border-white/5 rounded-2xl overflow-hidden shadow-sm dark:shadow-none transition-colors duration-200">
@@ -142,7 +199,10 @@ export function ChatPanel({
           <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
         </div>
         <button
-          onClick={onClear}
+          onClick={() => {
+            setOpenTraces({});
+            onClear?.();
+          }}
           disabled={messages.length === 0}
           className="text-xs text-gray-400 hover:text-gray-900 dark:text-white/40 dark:hover:text-white disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer transition-colors duration-150 rounded px-1.5 py-0.5 focus-visible:ring-2 focus-visible:ring-purple-500/50 focus-visible:outline-none"
         >
@@ -173,6 +233,16 @@ export function ChatPanel({
 
         {messages.map((msg, index) => {
           const isUser = msg.role === "user";
+          if (!isUser && !msg.content && msg.isStreaming) {
+            return null;
+          }
+
+          const grounding = msg.grounding;
+          const citations = msg.citations ?? [];
+          const hasTrace =
+            !isUser && !msg.isStreaming && (citations.length > 0 || Boolean(grounding));
+          const traceOpen = Boolean(openTraces[index]);
+
           return (
             <div
               key={index}
@@ -182,14 +252,117 @@ export function ChatPanel({
                 className={
                   isUser
                     ? "ml-auto max-w-[80%] bg-[#7C3AED] text-white rounded-2xl rounded-tr-sm px-4 py-2.5 text-sm shadow-lg shadow-purple-900/10"
-                    : "mr-auto max-w-[90%] bg-gray-100 dark:bg-[#13131F] border border-gray-200 dark:border-white/5 rounded-2xl rounded-tl-sm px-4 py-3 text-sm text-gray-900 dark:text-white/90 leading-relaxed"
+                    : "mr-auto max-w-[92%] bg-gray-100 dark:bg-[#13131F] border border-gray-200 dark:border-white/8 rounded-2xl rounded-tl-sm px-4 py-3 text-sm text-gray-900 dark:text-white/90 leading-relaxed"
                 }
               >
+                {!isUser && (msg.query_class || msg.retrieval_mode || (grounding && grounding.total_citations > 0)) && (
+                  <div className="flex flex-wrap items-center gap-1.5 mb-2.5 select-none">
+                    {msg.query_class && (
+                      <span className="inline-block font-mono text-[10px] uppercase tracking-wider text-purple-600 dark:text-purple-300 font-semibold bg-purple-500/10 px-2 py-0.5 rounded border border-purple-500/20">
+                        {CLASS_LABEL[msg.query_class]}
+                      </span>
+                    )}
+                    {msg.retrieval_mode && (
+                      <span className="inline-block font-mono text-[10px] uppercase tracking-wider text-gray-600 dark:text-white/60 bg-black/5 dark:bg-white/5 px-2 py-0.5 rounded border border-black/10 dark:border-white/10">
+                        {MODE_LABEL[msg.retrieval_mode]}
+                      </span>
+                    )}
+                    {grounding && grounding.total_citations > 0 && (
+                      <span
+                        className={
+                          grounding.unverified_citations === 0
+                            ? "inline-block font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded border text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/25"
+                            : "inline-block font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded border text-amber-600 dark:text-amber-400 bg-amber-500/10 border-amber-500/25"
+                        }
+                      >
+                        {grounding.verified_citations}/{grounding.total_citations} verified
+                      </span>
+                    )}
+                  </div>
+                )}
+
                 {isUser ? (
-                  <span>{msg.content}</span>
+                  <span className="whitespace-pre-wrap">{msg.content}</span>
                 ) : (
-                  <div className="whitespace-pre-wrap">
-                    {renderMessageContent(msg.content)}
+                  <div className="min-w-0 break-words">
+                    <ReactMarkdown
+                      remarkPlugins={[remarkGfm]}
+                      components={markdownComponents}
+                    >
+                      {injectCitationLinks(msg.content)}
+                    </ReactMarkdown>
+                    {msg.isStreaming && (
+                      <span className="inline-block w-1.5 h-4 ml-1 bg-[#7C3AED] animate-pulse align-middle" />
+                    )}
+                  </div>
+                )}
+
+                {hasTrace && (
+                  <div className="mt-3 pt-2.5 border-t border-gray-200/80 dark:border-white/8">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOpenTraces((prev) => ({ ...prev, [index]: !prev[index] }))
+                      }
+                      className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-gray-500 dark:text-white/50 hover:text-purple-600 dark:hover:text-purple-300 transition-colors cursor-pointer"
+                    >
+                      {traceOpen ? (
+                        <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span>{traceOpen ? "Hide" : "Inspect"} retrieval trace</span>
+                      <span className="opacity-75 normal-case">
+                        ({citations.length} {citations.length === 1 ? "chunk" : "chunks"}
+                        {typeof (grounding?.retrieval_ms ?? msg.retrieval_ms) === "number"
+                          ? ` · ${Math.round(grounding?.retrieval_ms ?? msg.retrieval_ms ?? 0)}ms retrieval`
+                          : ""}
+                        {typeof grounding?.ttft_ms === "number"
+                          ? ` · ${Math.round(grounding.ttft_ms)}ms TTFT`
+                          : ""}
+                        )
+                      </span>
+                    </button>
+
+                    {traceOpen && (
+                      <div className="mt-2 space-y-1.5">
+                        {grounding && grounding.invalid_tags.length > 0 && (
+                          <div className="text-[11px] font-mono text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded px-2 py-1">
+                            Unverified timestamps flagged: {grounding.invalid_tags.join(", ")}
+                          </div>
+                        )}
+                        {citations.length === 0 ? (
+                          <div className="text-[11px] font-mono text-gray-500 dark:text-white/50 px-2 py-1">
+                            Answered directly from structured video metadata (0 transcript chunks needed).
+                          </div>
+                        ) : (
+                          citations.map((cit, idx) => (
+                            <div
+                              key={`${cit.video_id}-${cit.start_time}-${idx}`}
+                              className="rounded border border-gray-200 dark:border-white/10 bg-white/60 dark:bg-white/[0.02] px-2.5 py-1.5 text-xs"
+                            >
+                              <div className="flex items-center justify-between gap-2 mb-0.5 font-mono text-[10px]">
+                                <button
+                                  type="button"
+                                  onClick={() => onCitationClick?.(cit.video_label, cit.start_time)}
+                                  className={
+                                    cit.video_label === "A"
+                                      ? "text-purple-600 dark:text-purple-300 hover:underline cursor-pointer font-semibold"
+                                      : "text-cyan-600 dark:text-cyan-300 hover:underline cursor-pointer font-semibold"
+                                  }
+                                >
+                                  [{cit.video_label}:{formatTs(cit.start_time)}–{formatTs(cit.end_time)}]
+                                </button>
+                                <span className="uppercase opacity-60">{cit.chunk_type}</span>
+                              </div>
+                              <p className="text-[11px] text-gray-600 dark:text-white/70 line-clamp-2">
+                                {cit.text_preview}
+                              </p>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -200,25 +373,25 @@ export function ChatPanel({
           );
         })}
 
-        {/* Typing indicator */}
-        {loading && (
+        {/* Typing indicator (only before first token arrives) */}
+        {showTypingDots && (
           <div className="flex flex-col items-start">
             <div className="flex gap-1 items-center mr-auto max-w-[90%] bg-gray-100 dark:bg-[#181826] border border-gray-200 dark:border-white/5 rounded-2xl rounded-tl-sm px-4 py-3">
               <span
-                className="w-1.5 h-1.5 rounded-full bg-gray-400 dark:bg-[#444444] animate-bounce"
+                className="w-1.5 h-1.5 rounded-full bg-gray-400 dark:bg-[#666677] animate-bounce"
                 style={{ animationDelay: "0ms" }}
               />
               <span
-                className="w-1.5 h-1.5 rounded-full bg-gray-400 dark:bg-[#444444] animate-bounce"
+                className="w-1.5 h-1.5 rounded-full bg-gray-400 dark:bg-[#666677] animate-bounce"
                 style={{ animationDelay: "150ms" }}
               />
               <span
-                className="w-1.5 h-1.5 rounded-full bg-gray-400 dark:bg-[#444444] animate-bounce"
+                className="w-1.5 h-1.5 rounded-full bg-gray-400 dark:bg-[#666677] animate-bounce"
                 style={{ animationDelay: "300ms" }}
               />
             </div>
             <span className="text-[10px] font-mono text-gray-400 dark:text-[#6B7280] mt-1 select-none px-1">
-              typing...
+              analyzing…
             </span>
           </div>
         )}
@@ -248,7 +421,7 @@ export function ChatPanel({
             disabled={disabled}
             placeholder={
               disabled
-                ? "Perform analysis to unlock chat…"
+                ? "Analyzing…"
                 : "Ask a question about your videos…"
             }
             rows={1}
@@ -263,13 +436,12 @@ export function ChatPanel({
           </button>
         </div>
 
-        {/* Toggle switch and hints */}
         <div className="flex justify-between items-center px-1 select-none">
           <button
             type="button"
             onClick={() => onStreamToggle?.(!streamEnabled)}
             disabled={disabled}
-            className="flex items-center gap-2 text-[10px] uppercase font-mono text-gray-500 dark:text-white/40 hover:text-gray-850 dark:hover:text-white/60 transition-colors duration-150 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed select-none rounded p-0.5 focus-visible:ring-2 focus-visible:ring-purple-500/50 focus-visible:outline-none"
+            className="flex items-center gap-2 text-[10px] uppercase font-mono text-gray-500 dark:text-white/40 hover:text-gray-800 dark:hover:text-white/60 transition-colors duration-150 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed select-none rounded p-0.5 focus-visible:ring-2 focus-visible:ring-purple-500/50 focus-visible:outline-none"
           >
             <span>Stream Responses</span>
             <div

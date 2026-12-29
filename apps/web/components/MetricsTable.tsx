@@ -20,35 +20,41 @@ interface MetricsTableProps {
 }
 
 export function MetricsTable({ videoA, videoB }: MetricsTableProps) {
-  // Helper to calculate delta percentage
   const calculateDelta = (valA: number, valB: number) => {
     if (valA === 0) {
       return valB === 0 ? "0%" : "↑ ∞%";
     }
     const pct = ((valB - valA) / valA) * 100;
-    if (pct > 0) {
-      return `↑ ${pct.toFixed(1)}%`;
-    } else if (pct < 0) {
-      return `↓ ${Math.abs(pct).toFixed(1)}%`;
-    }
+    const abs = Math.abs(pct);
+    const formatted =
+      abs >= 1000
+        ? `${(abs / 1000).toFixed(1)}K`
+        : abs >= 100
+          ? Math.round(abs).toString()
+          : abs.toFixed(1);
+    if (pct > 0) return `↑ ${formatted}%`;
+    if (pct < 0) return `↓ ${formatted}%`;
     return "0%";
   };
 
   const getDeltaColor = (valA: number, valB: number) => {
-    if (valB > valA) return "text-emerald-600 dark:text-emerald-500";
-    if (valB < valA) return "text-rose-600 dark:text-rose-500";
+    if (valB > valA) return "text-emerald-600 dark:text-emerald-400";
+    if (valB < valA) return "text-rose-600 dark:text-rose-400";
     return "text-gray-400 dark:text-[#6B7280]";
   };
 
+  const gridCols =
+    "grid grid-cols-[minmax(88px,1.25fr)_minmax(56px,1fr)_minmax(56px,1fr)_minmax(62px,0.95fr)] gap-x-2 px-3 items-center";
+
   const renderRow = (
     label: string,
+    title: string,
     icon: React.ReactNode,
     valA: number,
     valB: number,
     rowIndex: number,
     isRate: boolean = false
   ) => {
-    // Calculate proportional bar widths
     const maxVal = Math.max(valA, valB);
     const widthA = maxVal > 0 ? `${(valA / maxVal) * 100}%` : "0%";
     const widthB = maxVal > 0 ? `${(valB / maxVal) * 100}%` : "0%";
@@ -58,22 +64,26 @@ export function MetricsTable({ videoA, videoB }: MetricsTableProps) {
     const delta = calculateDelta(valA, valB);
     const deltaColor = getDeltaColor(valA, valB);
 
-    const rowBg = rowIndex % 2 !== 0 ? "bg-gray-50 dark:bg-white/[0.02]" : "bg-transparent";
+    const rowBg =
+      rowIndex % 2 !== 0 ? "bg-gray-50 dark:bg-white/[0.02]" : "bg-transparent";
 
     return (
-      <div className={`grid grid-cols-[1fr_100px_100px_80px] px-4 py-3 border-b border-gray-100 dark:border-white/5 last:border-0 hover:bg-gray-100 dark:hover:bg-white/[0.04] transition-colors duration-150 items-center ${rowBg}`}>
-        {/* Metric Name */}
-        <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-white/60">
-          {icon}
-          <span>{label}</span>
+      <div
+        className={`${gridCols} py-2.5 border-b border-gray-100 dark:border-white/5 last:border-0 hover:bg-gray-100 dark:hover:bg-white/[0.04] transition-colors duration-150 ${rowBg}`}
+      >
+        <div
+          title={title}
+          className="flex items-center gap-1.5 min-w-0 text-xs text-gray-600 dark:text-white/70"
+        >
+          <span className="shrink-0">{icon}</span>
+          <span className="truncate">{label}</span>
         </div>
 
-        {/* Video A Value + Proportional Bar (Purple) */}
-        <div className="pr-4">
-          <div className="text-sm font-mono font-medium text-gray-900 dark:text-[#F9FAFB]">
+        <div className="min-w-0">
+          <div className="text-xs font-mono font-medium tabular-nums text-gray-900 dark:text-[#F9FAFB] truncate">
             {formattedA}
           </div>
-          <div className="w-full bg-gray-100 dark:bg-white/[0.03] h-0.5 rounded-full mt-1 overflow-hidden">
+          <div className="w-full bg-gray-100 dark:bg-white/[0.05] h-1 rounded-full mt-1 overflow-hidden">
             <div
               className="bg-[#7C3AED] h-full rounded-full transition-all duration-500"
               style={{ width: widthA }}
@@ -81,12 +91,11 @@ export function MetricsTable({ videoA, videoB }: MetricsTableProps) {
           </div>
         </div>
 
-        {/* Video B Value + Proportional Bar (Cyan) */}
-        <div className="pr-4">
-          <div className="text-sm font-mono font-medium text-gray-900 dark:text-[#F9FAFB]">
+        <div className="min-w-0">
+          <div className="text-xs font-mono font-medium tabular-nums text-gray-900 dark:text-[#F9FAFB] truncate">
             {formattedB}
           </div>
-          <div className="w-full bg-gray-100 dark:bg-white/[0.03] h-0.5 rounded-full mt-1 overflow-hidden">
+          <div className="w-full bg-gray-100 dark:bg-white/[0.05] h-1 rounded-full mt-1 overflow-hidden">
             <div
               className="bg-[#06b6d4] h-full rounded-full transition-all duration-500"
               style={{ width: widthB }}
@@ -94,8 +103,10 @@ export function MetricsTable({ videoA, videoB }: MetricsTableProps) {
           </div>
         </div>
 
-        {/* Delta */}
-        <div className={`text-xs font-mono font-semibold ${deltaColor}`}>
+        <div
+          title={`Video B vs Video A: ${delta}`}
+          className={`text-[11px] font-mono font-semibold tabular-nums text-right whitespace-nowrap ${deltaColor}`}
+        >
           {delta}
         </div>
       </div>
@@ -104,25 +115,54 @@ export function MetricsTable({ videoA, videoB }: MetricsTableProps) {
 
   return (
     <div className="w-full bg-white dark:bg-[#12121c] border border-gray-200 dark:border-white/8 rounded-xl overflow-hidden select-none shadow-sm dark:shadow-none">
-      {/* Header Row */}
-      <div className="grid grid-cols-[1fr_100px_100px_80px] px-4 py-2.5 border-b border-gray-200 dark:border-white/8 text-xs font-mono uppercase tracking-widest text-gray-500 dark:text-[#6B7280] items-center">
-        <div>Metric</div>
-        <div className="flex items-center gap-1.5">
-          <span className="w-2 h-2 rounded-full bg-[#7C3AED]" />
-          Video A
+      <div
+        className={`${gridCols} py-2.5 border-b border-gray-200 dark:border-white/8 text-[10px] font-mono uppercase tracking-wider text-gray-500 dark:text-[#6B7280]`}
+      >
+        <div className="truncate">Metric</div>
+        <div className="flex items-center gap-1 min-w-0">
+          <span className="w-1.5 h-1.5 rounded-full bg-[#7C3AED] shrink-0" />
+          <span className="truncate">Vid A</span>
         </div>
-        <div className="flex items-center gap-1.5">
-          <span className="w-2 h-2 rounded-full bg-[#06b6d4]" />
-          Video B
+        <div className="flex items-center gap-1 min-w-0">
+          <span className="w-1.5 h-1.5 rounded-full bg-[#06b6d4] shrink-0" />
+          <span className="truncate">Vid B</span>
         </div>
-        <div>Delta</div>
+        <div className="text-right">Delta</div>
       </div>
 
-      {/* Rows */}
-      {renderRow("Views", <Eye className="w-4 h-4 text-gray-400 dark:text-[#6B7280]" />, videoA.views, videoB.views, 0)}
-      {renderRow("Likes", <ThumbsUp className="w-4 h-4 text-gray-400 dark:text-[#6B7280]" />, videoA.likes, videoB.likes, 1)}
-      {renderRow("Comments", <MessageCircle className="w-4 h-4 text-gray-400 dark:text-[#6B7280]" />, videoA.comments, videoB.comments, 2)}
-      {renderRow("Engagement Rate", <TrendingUp className="w-4 h-4 text-gray-400 dark:text-[#6B7280]" />, videoA.engagementRate, videoB.engagementRate, 3, true)}
+      {renderRow(
+        "Views",
+        "Total Views",
+        <Eye className="w-3.5 h-3.5 text-gray-400 dark:text-[#6B7280]" />,
+        videoA.views,
+        videoB.views,
+        0
+      )}
+      {renderRow(
+        "Likes",
+        "Total Likes",
+        <ThumbsUp className="w-3.5 h-3.5 text-gray-400 dark:text-[#6B7280]" />,
+        videoA.likes,
+        videoB.likes,
+        1
+      )}
+      {renderRow(
+        "Comments",
+        "Total Comments",
+        <MessageCircle className="w-3.5 h-3.5 text-gray-400 dark:text-[#6B7280]" />,
+        videoA.comments,
+        videoB.comments,
+        2
+      )}
+      {renderRow(
+        "Eng. Rate",
+        "Engagement Rate",
+        <TrendingUp className="w-3.5 h-3.5 text-gray-400 dark:text-[#6B7280]" />,
+        videoA.engagementRate,
+        videoB.engagementRate,
+        3,
+        true
+      )}
     </div>
   );
 }
