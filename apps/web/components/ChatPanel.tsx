@@ -255,7 +255,12 @@ export function ChatPanel({
                     : "mr-auto max-w-[92%] bg-gray-100 dark:bg-[#13131F] border border-gray-200 dark:border-white/8 rounded-2xl rounded-tl-sm px-4 py-3 text-sm text-gray-900 dark:text-white/90 leading-relaxed"
                 }
               >
-                {!isUser && (msg.query_class || msg.retrieval_mode || (grounding && grounding.total_citations > 0)) && (
+                {!isUser &&
+                  (msg.query_class ||
+                    msg.retrieval_mode ||
+                    (grounding &&
+                      (grounding.total_citations > 0 ||
+                        (grounding.claim_total ?? 0) > 0))) && (
                   <div className="flex flex-wrap items-center gap-1.5 mb-2.5 select-none">
                     {msg.query_class && (
                       <span className="inline-block font-mono text-[10px] uppercase tracking-wider text-purple-600 dark:text-purple-300 font-semibold bg-purple-500/10 px-2 py-0.5 rounded border border-purple-500/20">
@@ -276,6 +281,17 @@ export function ChatPanel({
                         }
                       >
                         {grounding.verified_citations}/{grounding.total_citations} verified
+                      </span>
+                    )}
+                    {grounding && (grounding.claim_total ?? 0) > 0 && (
+                      <span
+                        className={
+                          (grounding.claim_unsupported ?? 0) === 0
+                            ? "inline-block font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded border text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/25"
+                            : "inline-block font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded border text-rose-600 dark:text-rose-400 bg-rose-500/10 border-rose-500/25"
+                        }
+                      >
+                        {grounding.claim_supported ?? 0}/{grounding.claim_total} claims supported
                       </span>
                     )}
                   </div>
@@ -329,6 +345,36 @@ export function ChatPanel({
                         {grounding && grounding.invalid_tags.length > 0 && (
                           <div className="text-[11px] font-mono text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded px-2 py-1">
                             Unverified timestamps flagged: {grounding.invalid_tags.join(", ")}
+                          </div>
+                        )}
+                        {grounding && (grounding.unsupported_claims?.length ?? 0) > 0 && (
+                          <div className="rounded border border-rose-500/25 bg-rose-500/10 px-2.5 py-2 space-y-1.5">
+                            <div className="font-mono text-[10px] uppercase tracking-wider font-semibold text-rose-600 dark:text-rose-400">
+                              Unsupported / partial claims
+                            </div>
+                            {grounding.unsupported_claims?.map((item, idx) => (
+                              <div
+                                key={`${item.tag}-${idx}`}
+                                className="text-[11px] text-gray-800 dark:text-white/85 space-y-0.5"
+                              >
+                                <div className="flex items-center gap-1.5 font-mono text-[10px]">
+                                  <span className="font-semibold text-rose-600 dark:text-rose-300">
+                                    {item.tag}
+                                  </span>
+                                  {item.verdict && (
+                                    <span className="uppercase opacity-75">
+                                      ({item.verdict})
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="leading-snug">{item.claim}</p>
+                                {item.reason && (
+                                  <p className="text-[10px] text-gray-500 dark:text-white/55">
+                                    {item.reason}
+                                  </p>
+                                )}
+                              </div>
+                            ))}
                           </div>
                         )}
                         {citations.length === 0 ? (

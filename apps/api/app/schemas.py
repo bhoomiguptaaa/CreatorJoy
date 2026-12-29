@@ -70,6 +70,36 @@ class Citation(BaseModel):
     text_preview: str = Field(..., description="First ~120 chars of the chunk")
 
 
+class UnsupportedClaim(BaseModel):
+    """Flagged claim whose cited chunk does not fully entail the statement."""
+
+    tag: str
+    claim: str
+    verdict: Literal["partial", "unsupported"] | None = None
+    reason: str
+
+
+class GroundingTelemetry(BaseModel):
+    """Post-generation structural and claim-level citation verification payload."""
+
+    total_citations: int
+    verified_citations: int
+    unverified_citations: int
+    grounding_rate: float
+    verified_tags: list[str]
+    invalid_tags: list[str]
+    retrieval_ms: float | None = None
+    ttft_ms: float | None = None
+    total_ms: float | None = None
+    claim_total: int | None = None
+    claim_supported: int | None = None
+    claim_partial: int | None = None
+    claim_unsupported: int | None = None
+    claim_support_rate: float | None = None
+    unsupported_claims: list[UnsupportedClaim] = []
+    claim_check_status: Literal["ok", "skipped", "error"] | None = None
+
+
 # ─── Threads ──────────────────────────────────────────────────────────────
 
 

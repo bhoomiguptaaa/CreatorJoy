@@ -2,7 +2,17 @@
 
 from __future__ import annotations
 
-from app.agent.grounding import parse_citations, verify_citations
+import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from app.agent.grounding import (
+    parse_citations,
+    verify_citations,
+    verify_claims_against_citations,
+)
 
 
 def test_parse_citations_supports_mmss_and_hmmss() -> None:
@@ -54,3 +64,136 @@ def test_verify_citations_handles_zero_citations() -> None:
     report = verify_citations("Video A has a 6.4% engagement rate.", [])
     assert report.total_citations == 0
     assert report.grounding_rate == 1.0
+
+
+async def test_claim_verifier_accepts_supported_and_catches_false_claim_at_valid_ts() -> None:
+    chunks = [
+        {
+            "video_label": "A",
+            "start_time": 0.0,
+            "end_time": 30.0,
+            "text": "HTML defines the structure of content on a web page.",
+        },
+        {
+            "video_label": "B",
+            "start_time": 25.0,
+            "end_time": 55.0,
+            "text": "CSS selectors target elements and apply cascading rules.",
+        },
+    ]
+    # Both timestamps are structurally valid, but the second claim is hallucinated!
+    answer = (
+        "HTML defines web page structure [A:0:05]. "
+        "Video B compiles CSS directly into WebAssembly [B:0:30]."
+    )
+
+    structural = verify_citations(answer, chunks, video_a_duration=150, video_b_duration=150)
+    assert structural.verified_citations == 2  # structural check alone passes both!
+
+    mock_payload = json.dumps(
+        {
+            "verdicts": [
+                {
+                    "tag": "[A:0:05]",
+                    "claim": "HTML defines web page structure [A:0:05].",
+                    "verdict": "supported",
+                    "reason": "Chunk A explicitly states HTML defines web page structure.",
+                },
+                {
+                    "tag": "[B:0:30]",
+                    "claim": "Video B compiles CSS directly into WebAssembly [B:0:30].",
+                    "verdict": "unsupported",
+                    "reason": "Chunk B discusses CSS selectors and cascading rules, not WebAssembly.",
+                },
+            ]
+        }
+    )
+    client = MagicMock()
+    client.chat.completions.create = AsyncMock(
+        return_value=SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=mock_payload))]
+        )
+    )
+
+    claim_report = await verify_claims_against_citations(answer, chunks, client=client)
+    assert claim_report.claim_check_status == "ok"
+    assert claim_report.claim_total == 2
+    assert claim_report.claim_supported == 1
+    assert claim_report.claim_unsupported == 1
+    assert claim_report.claim_support_rate == pytest.approx(0.5)
+    assert len(claim_report.unsupported_claims) == 1
+    assert claim_report.unsupported_claims[0]["tag"] == "[B:0:30]"
+
+
+async def test_claim_verifier_mixed_verdicts_and_graceful_degradation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chunks = [
+        {
+            "video_label": "A",
+            "start_time": 0.0,
+            "end_time": 30.0,
+            "text": "Python is dynamically typed.",
+        }
+    ]
+    answer = (
+        "Python uses dynamic typing [A:0:02]. "
+        "It is also the fastest compiled language ever [A:0:10]."
+    )
+
+    mixed_payload = json.dumps(
+        {
+            "verdicts": [
+                {
+                    "tag": "[A:0:02]",
+                    "claim": "Python uses dynamic typing [A:0:02].",
+                    "verdict": "supported",
+                    "reason": "Matches transcript.",
+                },
+                {
+                    "tag": "[A:0:10]",
+                    "claim": "It is also the fastest compiled language ever [A:0:10].",
+                    "verdict": "partial",
+                    "reason": "Exaggerated claim not supported by chunk.",
+                },
+            ]
+        }
+    )
+    client_mixed = MagicMock()
+    client_mixed.chat.completions.create = AsyncMock(
+        return_value=SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=mixed_payload))]
+        )
+    )
+    mixed_report = await verify_claims_against_citations(answer, chunks, client=client_mixed)
+    assert mixed_report.claim_total == 2
+    assert mixed_report.claim_supported == 1
+    assert mixed_report.claim_partial == 1
+    assert mixed_report.claim_unsupported == 0
+    assert mixed_report.claim_support_rate == pytest.approx(0.5)
+
+    # Malformed JSON -> graceful error fallback
+    client_bad = MagicMock()
+    client_bad.chat.completions.create = AsyncMock(
+        return_value=SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="not json"))]
+        )
+    )
+    bad_report = await verify_claims_against_citations(answer, chunks, client=client_bad)
+    assert bad_report.claim_check_status == "error"
+    assert bad_report.claim_total == 0
+
+    # Timeout -> graceful error fallback
+    client_timeout = MagicMock()
+    client_timeout.chat.completions.create = AsyncMock(side_effect=TimeoutError("timed out"))
+    timeout_report = await verify_claims_against_citations(
+        answer, chunks, client=client_timeout, timeout_seconds=0.1
+    )
+    assert timeout_report.claim_check_status == "error"
+
+    # Missing API key (client=None) -> graceful skipped fallback
+    monkeypatch.setenv("GROQ_API_KEY", "")
+    monkeypatch.setattr("app.agent.grounding.settings.groq_api_key", "")
+    skipped_report = await verify_claims_against_citations(answer, chunks, client=None)
+    assert skipped_report.claim_check_status == "skipped"
+    assert skipped_report.claim_support_rate == 1.0

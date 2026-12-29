@@ -63,6 +63,13 @@ export interface Citation {
   text_preview: string;
 }
 
+export interface UnsupportedClaim {
+  tag: string;
+  claim: string;
+  verdict?: "partial" | "unsupported";
+  reason: string;
+}
+
 export interface GroundingTelemetry {
   total_citations: number;
   verified_citations: number;
@@ -73,6 +80,13 @@ export interface GroundingTelemetry {
   retrieval_ms?: number | null;
   ttft_ms?: number | null;
   total_ms?: number | null;
+  claim_total?: number | null;
+  claim_supported?: number | null;
+  claim_partial?: number | null;
+  claim_unsupported?: number | null;
+  claim_support_rate?: number | null;
+  unsupported_claims?: UnsupportedClaim[];
+  claim_check_status?: "ok" | "skipped" | "error" | null;
 }
 
 export interface ChatMetadataEvent {

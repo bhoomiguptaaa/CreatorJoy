@@ -29,7 +29,7 @@ from fastapi import APIRouter, Query, Request
 from sse_starlette.sse import EventSourceResponse
 
 from app.agent.graph import build_chat_graph
-from app.agent.grounding import verify_citations
+from app.agent.grounding import verify_citations, verify_claims_against_citations
 from app.agent.memory import (
     load_history,
     save_assistant_message,
@@ -134,7 +134,7 @@ async def chat_stream(
 
             total_ms = round((time.perf_counter() - started_at) * 1000, 1)
 
-            # 6. Verify inline citation grounding against retrieved chunks
+            # 6. Verify inline citation grounding (bounds + claim-level support)
             video_a_meta = final.get("video_a_meta", {})
             video_b_meta = final.get("video_b_meta", {})
             report = verify_citations(
@@ -142,6 +142,11 @@ async def chat_stream(
                 retrieved_chunks,
                 video_a_duration=video_a_meta.get("duration_seconds"),
                 video_b_duration=video_b_meta.get("duration_seconds"),
+            )
+            claim_report = await verify_claims_against_citations(
+                full_response,
+                retrieved_chunks,
+                video_stats={"A": video_a_meta, "B": video_b_meta},
             )
 
             logger.info(
@@ -157,6 +162,10 @@ async def chat_stream(
                         "citations_total": report.total_citations,
                         "citations_verified": report.verified_citations,
                         "grounding_rate": report.grounding_rate,
+                        "claim_total": claim_report.claim_total,
+                        "claim_supported": claim_report.claim_supported,
+                        "claim_unsupported": claim_report.claim_unsupported,
+                        "claim_check_status": claim_report.claim_check_status,
                     }
                 ),
             )
@@ -166,6 +175,7 @@ async def chat_stream(
                 "data": json.dumps(
                     {
                         **report.to_dict(),
+                        **claim_report.to_dict(),
                         "retrieval_ms": retrieval_ms,
                         "ttft_ms": ttft_ms,
                         "total_ms": total_ms,
