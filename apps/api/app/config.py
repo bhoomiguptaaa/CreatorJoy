@@ -23,7 +23,8 @@ class Settings(BaseSettings):
 
     # ─── Groq ──────────────────────────────────────────────────────────
     groq_api_key: str = Field(..., description="Groq API key")
-    groq_llm_model: str = "llama-3.3-70b-versatile"
+    groq_llm_model: str = "openai/gpt-oss-120b"
+    groq_classifier_model: str = "openai/gpt-oss-20b"
     groq_whisper_model: str = "whisper-large-v3"
 
     # ─── Embeddings ────────────────────────────────────────────────────

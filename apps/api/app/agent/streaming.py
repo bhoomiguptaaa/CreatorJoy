@@ -20,9 +20,9 @@ async def stream_completion(
     messages: list[dict[str, str]],
     *,
     temperature: float = 0.3,
-    max_tokens: int = 1024,
+    max_tokens: int = 2048,
 ) -> AsyncIterator[str]:
-    """Yield token deltas from Groq Llama 3.3 70B as they arrive.
+    """Yield token deltas from Groq GPT-OSS 120B as they arrive.
 
     Citation-aware: the system prompt already instructs the model to emit
     inline ``[A:M:SS]`` tags. We don't transform the stream — the frontend
@@ -33,7 +33,8 @@ async def stream_completion(
         model=settings.groq_llm_model,
         messages=messages,  # type: ignore[arg-type]
         temperature=temperature,
-        max_tokens=max_tokens,
+        max_completion_tokens=max_tokens,
+        extra_body={"reasoning_effort": "low"},
         stream=True,
     )
     async for chunk in stream:

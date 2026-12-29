@@ -151,62 +151,101 @@ async def fetch_whisper_fallback(video_id: str) -> list[TranscriptSegment]:
 # ─── Stage 1b: Supadata transcript API ───────────────────────────────────
 
 
-async def fetch_supadata_transcript(video_id: str) -> list[TranscriptSegment] | None:
-    """Fetch transcript via Supadata.ai API — works from any server IP.
+def _parse_supadata_segments(payload: dict) -> list[TranscriptSegment]:
+    """Extract millisecond-offset transcript segments from a 200 or completed job payload."""
+    raw_items = payload.get("content")
+    if raw_items is None and isinstance(payload.get("result"), dict):
+        raw_items = payload["result"].get("content")
+    if not isinstance(raw_items, list):
+        return []
 
-    Returns None if the key is not configured or the video has no transcript.
-    """
-    if not settings.supadata_api_key:
-        return None
+    segments: list[TranscriptSegment] = []
+    for item in raw_items:
+        if not isinstance(item, dict):
+            continue
+        text = str(item.get("text") or "").strip()
+        if not text:
+            continue
+        start_s = float(item.get("offset", 0)) / 1000.0
+        dur_s = float(item.get("duration", 0)) / 1000.0
+        segments.append(TranscriptSegment(text=text, start=start_s, duration=dur_s))
+    return segments
+
+
+async def fetch_supadata_transcript(video_id: str) -> list[TranscriptSegment]:
+    """Stage 1b: Supadata universal transcript API with 429 retry and 202 job polling."""
+    api_key = settings.supadata_api_key
+    if not api_key:
+        return []
+
+    headers = {"x-api-key": api_key}
+    params = {
+        "url": f"https://www.youtube.com/watch?v={video_id}",
+        "text": "false",
+        "mode": "auto",  # native captions first (1 credit), AI fallback (2 credits/min)
+    }
+
     try:
-        async with _supadata_sem:  # serialize: only one Supadata call at a time
-            async with httpx.AsyncClient(timeout=30) as client:
-                # Retry up to 3 times on 429 with backoff
-                for attempt in range(3):
-                    resp = await client.get(
-                        "https://api.supadata.ai/v1/youtube/transcript",
-                        params={"videoId": video_id, "lang": "en", "text": "false"},
-                        headers={"x-api-key": settings.supadata_api_key},
+        async with _supadata_sem, httpx.AsyncClient(timeout=30.0) as client:
+            resp: httpx.Response | None = None
+            for attempt in range(3):
+                resp = await client.get(
+                    "https://api.supadata.ai/v1/transcript",
+                    headers=headers,
+                    params=params,
+                )
+                if resp.status_code == 429 and attempt < 2:
+                    wait_s = 2.0 * (attempt + 1)
+                    logger.warning("Supadata 429 for %s; retrying in %.1fs", video_id, wait_s)
+                    await asyncio.sleep(wait_s)
+                    continue
+                break
+
+            if resp is None:
+                return []
+
+            if resp.status_code == 200:
+                segments = _parse_supadata_segments(resp.json())
+                logger.info("Supadata 200 for %s: %d segments", video_id, len(segments))
+                return segments
+
+            if resp.status_code == 202:
+                job_id = resp.json().get("jobId")
+                if not job_id:
+                    logger.warning("Supadata 202 missing jobId for %s: %s", video_id, resp.text[:300])
+                    return []
+                logger.info("Supadata 202 async job %s for %s; polling...", job_id, video_id)
+                for _ in range(30):  # up to ~60s
+                    await asyncio.sleep(2.0)
+                    poll = await client.get(
+                        f"https://api.supadata.ai/v1/transcript/{job_id}",
+                        headers=headers,
                     )
-                    if resp.status_code == 429:
-                        wait = 2 ** attempt  # 1s, 2s, 4s
-                        logger.warning("supadata 429 for %s, retrying in %ss", video_id, wait)
-                        await asyncio.sleep(wait)
+                    if poll.status_code != 200:
+                        logger.warning("Supadata poll %s returned %s", job_id, poll.status_code)
                         continue
-                    if resp.status_code == 404:
-                        logger.info("supadata: no transcript for %s", video_id)
-                        return None
-                    resp.raise_for_status()
-                    break
-                else:
-                    logger.warning("supadata: exhausted retries for %s", video_id)
-                    return None
-                data = resp.json()
+                    data = poll.json()
+                    status = data.get("status")
+                    if status == "completed":
+                        segments = _parse_supadata_segments(data)
+                        logger.info("Supadata job %s completed: %d segments", job_id, len(segments))
+                        return segments
+                    if status == "failed":
+                        logger.warning("Supadata job %s failed for %s: %s", job_id, video_id, data)
+                        return []
+                logger.warning("Supadata job %s timed out for %s", job_id, video_id)
+                return []
 
-        # Supadata returns {content: [{text, offset, duration}], lang, ...}
-        # offset and duration are in milliseconds
-        content = data.get("content") or []
-        if not content:
-            logger.info("supadata: empty transcript for %s", video_id)
-            return None
-
-        segments = []
-        for item in content:
-            text = (item.get("text") or "").replace("\n", " ").strip()
-            if not text:
-                continue
-            # offset is in milliseconds → convert to seconds
-            start = float(item.get("offset") or item.get("start") or 0) / 1000
-            duration = float(item.get("duration") or 2000) / 1000
-            segments.append(TranscriptSegment(text=text, start=start, duration=duration))
-
-        logger.info("supadata: got %d segments for %s", len(segments), video_id)
-        return segments if segments else None
-
+            logger.warning(
+                "Supadata returned %s for %s: %s",
+                resp.status_code,
+                video_id,
+                resp.text[:300],
+            )
+            return []
     except Exception as e:
-        logger.warning("supadata fetch failed for %s: %s", video_id, e)
-        return None
-
+        logger.warning("Supadata request failed for %s: %s", video_id, e)
+        return []
 
 # ─── Public API ───────────────────────────────────────────────────────────
 
@@ -233,9 +272,9 @@ async def fetch_transcript(
     logger.info("falling back to Whisper for %s", video_id)
     try:
         whisper = await asyncio.wait_for(fetch_whisper_fallback(video_id), timeout=90.0)
-    except asyncio.TimeoutError:
+    except TimeoutError as err:
         raise RuntimeError(
             f"All transcript sources failed for {video_id}: "
             "native captions blocked, Supadata unavailable, yt-dlp timed out after 90s."
-        )
+        ) from err
     return whisper, "whisper_fallback"

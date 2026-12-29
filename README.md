@@ -49,7 +49,7 @@ A full-stack RAG system that ingests YouTube videos, indexes timestamp-aware tra
                                ▼                    ▼
                   ┌──────────────────────┐ ┌─────────────────────┐
                   │ Neon Postgres        │ │ Groq API            │
-                  │  + pgvector (HNSW)   │ │  Llama 3.3 70B      │
+                  │  + pgvector (HNSW)   │ │  GPT-OSS 120B      │
                   │  + tsvector (GIN)    │ │  Whisper Large V3   │
                   │                      │ └─────────────────────┘
                   │ videos               │
@@ -95,7 +95,7 @@ PYTHONPATH=apps/api python apps/api/eval/run_eval.py
 | Orchestration | LangGraph `StateGraph` | Explicit routing graph (`classify → retrieve_<class> → assemble`) decoupled from token streaming |
 | Embeddings | `BAAI/bge-small-en-v1.5` via `fastembed` (384d, ONNX) | Local ONNX runtime (~80 MB RAM vs ~450 MB for PyTorch), zero embedding API cost |
 | Database & Search | Neon Postgres + `pgvector` (HNSW) + `tsvector` (GIN) | Single database for hybrid RRF search, relational video stats, and persisted chat history |
-| Inference | Groq Llama 3.3 70B Versatile | Low-latency streaming TTFT; deterministic `temperature=0` fallback classifier |
+| Inference | Groq GPT-OSS 120B (`openai/gpt-oss-120b`) | Low-latency streaming TTFT; deterministic `temperature=0` fallback classifier |
 | Metadata | YouTube Data API v3 → `yt-dlp` fallback | Official API primary (10K free units/day), `yt-dlp` client chain fallback |
 | Transcripts | `youtube-transcript-api` → Supadata API → `yt-dlp` + Groq Whisper V3 | Free native captions first, cloud-safe transcript API second, audio transcription last |
 | Quality & CI | `pytest` (36 unit tests), `ruff`, `tsc --noEmit`, GitHub Actions | Automated lint, backend unit tests, and frontend typechecking on every push/PR |
@@ -194,6 +194,6 @@ npm --workspace apps/web run typecheck
 |---|---|---|
 | Transcripts (native captions + Supadata / ~10% Whisper fallback) | ~$0.002 | ~$2 |
 | Embeddings (`BAAI/bge-small-en-v1.5` local ONNX) | $0 | $0 |
-| LLM inference (Groq Llama 3.3 70B, 5 turns) | ~$0.011 | ~$11 |
+| LLM inference (Groq GPT-OSS 120B, 5 turns) | ~$0.011 | ~$11 |
 | Postgres (`pgvector` + FTS on Neon) | $0 | $0 |
 | **Total** | **~$0.013** | **~$13 / day** |

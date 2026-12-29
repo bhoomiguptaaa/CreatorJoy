@@ -133,13 +133,14 @@ async def classify_llm(question: str) -> QueryClass:
     """Tiny Groq call — ~50 tokens in, 1-2 tokens out, ~$0.0001."""
     client = AsyncGroq(api_key=settings.groq_api_key)
     response = await client.chat.completions.create(
-        model=settings.groq_llm_model,
+        model=settings.groq_classifier_model,
         messages=[
             {"role": "system", "content": _LLM_SYSTEM},
             {"role": "user", "content": question},
         ],
         temperature=0.0,
-        max_tokens=10,
+        max_completion_tokens=256,
+        extra_body={"reasoning_effort": "low"},
     )
     raw = (response.choices[0].message.content or "").strip().lower()
     raw = raw.replace(".", "").replace(",", "").strip()
