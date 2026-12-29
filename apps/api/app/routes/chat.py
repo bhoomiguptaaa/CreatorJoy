@@ -29,7 +29,11 @@ from fastapi import APIRouter, Query, Request
 from sse_starlette.sse import EventSourceResponse
 
 from app.agent.graph import build_chat_graph
-from app.agent.grounding import verify_citations, verify_claims_against_citations
+from app.agent.grounding import (
+    extract_time_window_seconds,
+    verify_citations,
+    verify_claims_against_citations,
+)
 from app.agent.memory import (
     load_history,
     save_assistant_message,
@@ -134,14 +138,18 @@ async def chat_stream(
 
             total_ms = round((time.perf_counter() - started_at) * 1000, 1)
 
-            # 6. Verify inline citation grounding (bounds + claim-level support)
+            # 6. Verify inline citation grounding (bounds, window, uncited & claim support)
             video_a_meta = final.get("video_a_meta", {})
             video_b_meta = final.get("video_b_meta", {})
+            window_seconds = (
+                extract_time_window_seconds(question) if query_class == "hook" else None
+            )
             report = verify_citations(
                 full_response,
                 retrieved_chunks,
                 video_a_duration=video_a_meta.get("duration_seconds"),
                 video_b_duration=video_b_meta.get("duration_seconds"),
+                window_seconds=window_seconds,
             )
             claim_report = await verify_claims_against_citations(
                 full_response,

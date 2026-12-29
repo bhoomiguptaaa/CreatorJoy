@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app.db import db_lifespan
 from app.embeddings import embedder_lifespan
+from app.rate_limit import RateLimitMiddleware, default_rate_limiter
 
 # Routes are imported lazily inside lifespan to avoid heavy imports at module
 # load time when running tests / migrations.
@@ -39,7 +40,9 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
+app.state.rate_limiter = default_rate_limiter
 
+app.add_middleware(RateLimitMiddleware, limiter=default_rate_limiter)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,

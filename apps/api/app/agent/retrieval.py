@@ -19,6 +19,7 @@ from typing import Literal
 import asyncpg
 
 from app.agent.classifier import detect_target_video
+from app.agent.grounding import extract_time_window_seconds
 from app.agent.state import ChunkRow, VideoMeta
 from app.config import settings
 from app.embeddings import Embedder
@@ -189,6 +190,7 @@ async def retrieve_hooks(
     *,
     video_a_id: str,
     video_b_id: str,
+    question: str | None = None,
 ) -> tuple[list[ChunkRow], VideoMeta, VideoMeta]:
     rows, a, b = await asyncio.gather(
         pool.fetch(
@@ -208,6 +210,27 @@ async def retrieve_hooks(
     for row in rows:
         label: VideoLabel = "A" if row["video_id"] == video_a_id else "B"
         chunks.append(_row_to_chunk(row, label))
+
+    window = extract_time_window_seconds(question) if question else None
+    if window is not None and chunks:
+        min_sec, max_sec = window
+        filtered: list[ChunkRow] = []
+        for lbl in ("A", "B"):
+            vid_chunks = [c for c in chunks if c["video_label"] == lbl]
+            if not vid_chunks:
+                continue
+            strict = [
+                c
+                for c in vid_chunks
+                if c["start_time"] >= (min_sec - 0.5) and c["end_time"] <= (max_sec + 0.5)
+            ]
+            overlapping = [
+                c
+                for c in vid_chunks
+                if c["start_time"] < max_sec and c["end_time"] > min_sec
+            ]
+            filtered.extend(strict or overlapping or vid_chunks)
+        chunks = filtered
 
     return chunks, a, b
 

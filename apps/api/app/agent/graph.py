@@ -42,7 +42,10 @@ def _make_engagement_node(pool: asyncpg.Pool):
 def _make_hook_node(pool: asyncpg.Pool):
     async def node(state: ChatState) -> dict:
         chunks, a, b = await retrieval.retrieve_hooks(
-            pool, video_a_id=state["video_a_id"], video_b_id=state["video_b_id"]
+            pool,
+            video_a_id=state["video_a_id"],
+            video_b_id=state["video_b_id"],
+            question=state["question"],
         )
         return {"chunks": chunks, "video_a_meta": a, "video_b_meta": b}
     return node

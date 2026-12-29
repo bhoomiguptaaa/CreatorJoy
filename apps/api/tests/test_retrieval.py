@@ -110,6 +110,44 @@ async def test_retrieve_hooks_filters_intro_chunk_types() -> None:
     assert "intro_5s" in pool.fetch_calls[0][0]
 
 
+async def test_retrieve_hooks_respects_requested_time_window() -> None:
+    rows = [
+        {
+            "chunk_id": "a5",
+            "video_id": "aaaaaaaaaaa",
+            "text": "First 5s hook A",
+            "start_time": 0.0,
+            "end_time": 5.0,
+            "chunk_type": "intro_5s",
+        },
+        {
+            "chunk_id": "a15",
+            "video_id": "aaaaaaaaaaa",
+            "text": "Extended 15s intro A",
+            "start_time": 0.0,
+            "end_time": 15.0,
+            "chunk_type": "intro_15s",
+        },
+        {
+            "chunk_id": "b15",
+            "video_id": "bbbbbbbbbbb",
+            "text": "Only 15s intro B",
+            "start_time": 0.0,
+            "end_time": 15.0,
+            "chunk_type": "intro_15s",
+        },
+    ]
+    pool = _FakePool(rows)
+    chunks, _, _ = await retrieve_hooks(
+        pool,  # type: ignore[arg-type]
+        video_a_id="aaaaaaaaaaa",
+        video_b_id="bbbbbbbbbbb",
+        question="Compare hooks in the first 5 seconds",
+    )
+    # Video A keeps strictly intro_5s (excluding intro_15s), Video B falls back to overlapping intro_15s
+    assert [c["chunk_id"] for c in chunks] == ["a5", "b15"]
+
+
 async def test_retrieve_comparison_runs_balanced_hybrid_queries() -> None:
     rows = [
         {

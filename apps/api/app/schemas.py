@@ -91,6 +91,9 @@ class GroundingTelemetry(BaseModel):
     retrieval_ms: float | None = None
     ttft_ms: float | None = None
     total_ms: float | None = None
+    window_seconds: list[int] | None = None
+    out_of_window_citations: list[str] = []
+    uncited_claims: int | None = None
     claim_total: int | None = None
     claim_supported: int | None = None
     claim_partial: int | None = None

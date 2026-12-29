@@ -9,6 +9,8 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from app.agent.grounding import (
+    count_uncited_claims,
+    extract_time_window_seconds,
     parse_citations,
     verify_citations,
     verify_claims_against_citations,
@@ -197,3 +199,55 @@ async def test_claim_verifier_mixed_verdicts_and_graceful_degradation(
     skipped_report = await verify_claims_against_citations(answer, chunks, client=None)
     assert skipped_report.claim_check_status == "skipped"
     assert skipped_report.claim_support_rate == 1.0
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("Compare hooks in the first 5 seconds", (0, 5)),
+        ("What happens at 0-5s?", (0, 5)),
+        ("Analyze the opening 10s of Video A", (0, 10)),
+        ("How do both videos start in the first 15 seconds?", (0, 15)),
+        ("Compare 5-15s of both clips", (5, 15)),
+        ("Compare the hooks", None),
+    ],
+)
+def test_extract_time_window_seconds(
+    question: str, expected: tuple[int, int] | None
+) -> None:
+    assert extract_time_window_seconds(question) == expected
+
+
+def test_verify_citations_flags_out_of_window_citations() -> None:
+    chunks = [
+        {"video_label": "A", "start_time": 0.0, "end_time": 15.0},
+        {"video_label": "B", "start_time": 0.0, "end_time": 15.0},
+    ]
+    report = verify_citations(
+        "Video A hooks fast [A:0:03], while Video B pivots later [B:0:12].",
+        chunks,
+        video_a_duration=120,
+        video_b_duration=120,
+        window_seconds=(0, 5),
+    )
+    assert report.window_seconds == [0, 5]
+    assert report.out_of_window_citations == ["[B:0:12]"]
+    assert report.verified_citations == 2
+
+
+def test_count_uncited_claims_detects_missing_timestamps_and_ignores_headers_stats() -> None:
+    chunks = [{"video_label": "A", "start_time": 0.0, "end_time": 30.0}]
+    answer = (
+        "## Hook Comparison\n"
+        "- Observed Evidence\n"
+        "- Video A opens with a bold contrarian statement that immediately sets tension for viewers.\n"
+        "- Video B explains its workflow clearly with live code examples [B:0:10].\n"
+        "- Video A has 812,000 views and a 4.32% engagement rate.\n"
+        "- Missing Data: CTR and retention curves are unavailable."
+    )
+    assert count_uncited_claims(answer, chunks) == 1
+    report = verify_citations(answer, chunks)
+    assert report.uncited_claims == 1
+
+    # Stats-only queries without transcript chunks should yield 0 uncited claims
+    assert count_uncited_claims(answer, []) == 0

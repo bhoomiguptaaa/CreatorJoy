@@ -80,6 +80,9 @@ export interface GroundingTelemetry {
   retrieval_ms?: number | null;
   ttft_ms?: number | null;
   total_ms?: number | null;
+  window_seconds?: [number, number] | null;
+  out_of_window_citations?: string[];
+  uncited_claims?: number | null;
   claim_total?: number | null;
   claim_supported?: number | null;
   claim_partial?: number | null;

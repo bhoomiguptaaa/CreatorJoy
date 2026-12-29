@@ -260,7 +260,9 @@ export function ChatPanel({
                     msg.retrieval_mode ||
                     (grounding &&
                       (grounding.total_citations > 0 ||
-                        (grounding.claim_total ?? 0) > 0))) && (
+                        (grounding.claim_total ?? 0) > 0 ||
+                        (grounding.uncited_claims ?? 0) > 0 ||
+                        (grounding.out_of_window_citations?.length ?? 0) > 0))) && (
                   <div className="flex flex-wrap items-center gap-1.5 mb-2.5 select-none">
                     {msg.query_class && (
                       <span className="inline-block font-mono text-[10px] uppercase tracking-wider text-purple-600 dark:text-purple-300 font-semibold bg-purple-500/10 px-2 py-0.5 rounded border border-purple-500/20">
@@ -292,6 +294,17 @@ export function ChatPanel({
                         }
                       >
                         {grounding.claim_supported ?? 0}/{grounding.claim_total} claims supported
+                      </span>
+                    )}
+                    {grounding && (grounding.uncited_claims ?? 0) > 0 && (
+                      <span className="inline-block font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded border text-amber-600 dark:text-amber-400 bg-amber-500/10 border-amber-500/25">
+                        {grounding.uncited_claims} uncited{" "}
+                        {grounding.uncited_claims === 1 ? "claim" : "claims"}
+                      </span>
+                    )}
+                    {grounding && (grounding.out_of_window_citations?.length ?? 0) > 0 && (
+                      <span className="inline-block font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded border text-amber-600 dark:text-amber-400 bg-amber-500/10 border-amber-500/25">
+                        {grounding.out_of_window_citations?.length} out-of-window
                       </span>
                     )}
                   </div>
@@ -345,6 +358,26 @@ export function ChatPanel({
                         {grounding && grounding.invalid_tags.length > 0 && (
                           <div className="text-[11px] font-mono text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded px-2 py-1">
                             Unverified timestamps flagged: {grounding.invalid_tags.join(", ")}
+                          </div>
+                        )}
+                        {grounding && grounding.window_seconds && (
+                          <div
+                            className={
+                              (grounding.out_of_window_citations?.length ?? 0) > 0
+                                ? "text-[11px] font-mono text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded px-2 py-1"
+                                : "text-[11px] font-mono text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded px-2 py-1"
+                            }
+                          >
+                            {(grounding.out_of_window_citations?.length ?? 0) > 0
+                              ? `Out-of-window citations (requested ${formatTs(grounding.window_seconds[0])}–${formatTs(grounding.window_seconds[1])}): ${grounding.out_of_window_citations?.join(", ")}`
+                              : `All citations stayed within requested window (${formatTs(grounding.window_seconds[0])}–${formatTs(grounding.window_seconds[1])}).`}
+                          </div>
+                        )}
+                        {grounding && (grounding.uncited_claims ?? 0) > 0 && (
+                          <div className="text-[11px] font-mono text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded px-2 py-1">
+                            {grounding.uncited_claims} substantive{" "}
+                            {grounding.uncited_claims === 1 ? "claim" : "claims"} lacked an inline
+                            [A/B:M:SS] citation.
                           </div>
                         )}
                         {grounding && (grounding.unsupported_claims?.length ?? 0) > 0 && (

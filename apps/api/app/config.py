@@ -33,6 +33,8 @@ class Settings(BaseSettings):
 
     # ─── HTTP ──────────────────────────────────────────────────────────
     cors_origins_raw: str = Field(default="http://localhost:3000", alias="cors_origins")
+    rate_limit_ingest_per_min: int = 10
+    rate_limit_chat_per_min: int = 30
 
     # ─── Limits ────────────────────────────────────────────────────────
     max_video_duration_seconds: int = 5400  # 90 minutes

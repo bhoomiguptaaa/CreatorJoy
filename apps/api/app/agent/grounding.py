@@ -31,6 +31,22 @@ _CITATION_RE = re.compile(r"\[([AB]):(\d+):(\d{2})(?::(\d{2}))?\]")
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\[•\-])")
 _BULLET_PREFIX_RE = re.compile(r"^(?:[-*•]+|\d+[.)])\s+")
 _FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
+_RANGE_WINDOW_RE = re.compile(
+    r"\b(\d+)\s*(?:-|–|to)\s*(\d+)\s*(seconds?|secs?|s|minutes?|mins?|m)\b",
+    re.IGNORECASE,
+)
+_PREFIX_WINDOW_RE = re.compile(
+    r"\b(?:first|opening|initial|top)\s+(\d+)\s*(seconds?|secs?|s|minutes?|mins?|m)\b",
+    re.IGNORECASE,
+)
+_STATS_ONLY_RE = re.compile(
+    r"\b(views?|likes?|comments?|subscribers?|followers?|engagement\s+rate|upload\s+date|duration)\b",
+    re.IGNORECASE,
+)
+_MISSING_DATA_RE = re.compile(
+    r"\b(missing\s+data|not\s+available|unavailable|cannot\s+determine|ctr|retention\s+curves?|audience\s+demographics|traffic\s+sources)\b",
+    re.IGNORECASE,
+)
 _PLACEHOLDER_PREFIXES = ("gsk_test", "gsk_eval", "gsk_ci", "gsk_xxx")
 
 _CLAIM_JUDGE_SYSTEM = """You are a strict citation auditor.
@@ -69,6 +85,9 @@ class GroundingReport:
     grounding_rate: float
     verified_tags: list[str]
     invalid_tags: list[str]
+    window_seconds: list[int] | None = None
+    out_of_window_citations: list[str] = field(default_factory=list)
+    uncited_claims: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -123,6 +142,92 @@ def parse_citations(text: str) -> list[ParsedCitation]:
     return results
 
 
+def _unit_multiplier(unit: str) -> int:
+    return 60 if unit.lower().startswith("m") else 1
+
+
+def extract_time_window_seconds(question: str) -> tuple[int, int] | None:
+    """Parse an explicit time window (e.g. 'first 5 seconds', '0-5s', 'opening 10s')."""
+    if not question:
+        return None
+    range_match = _RANGE_WINDOW_RE.search(question)
+    if range_match:
+        mult = _unit_multiplier(range_match.group(3))
+        start = int(range_match.group(1)) * mult
+        end = int(range_match.group(2)) * mult
+        if 0 <= start < end:
+            return (start, end)
+        return None
+
+    prefix_match = _PREFIX_WINDOW_RE.search(question)
+    if prefix_match:
+        mult = _unit_multiplier(prefix_match.group(2))
+        end = int(prefix_match.group(1)) * mult
+        if end > 0:
+            return (0, end)
+    return None
+
+
+def count_uncited_claims(
+    answer: str,
+    retrieved_chunks: Sequence[Mapping[str, Any]],
+) -> int:
+    """Count substantive transcript-eligible sentences/bullets missing citations."""
+    if not retrieved_chunks or not answer.strip():
+        return 0
+
+    uncited = 0
+    lines = answer.splitlines()
+    for idx, raw_line in enumerate(lines):
+        line = raw_line.strip()
+        if not line or line.startswith("#") or set(line) <= set("|-: "):
+            continue
+        # Skip Markdown table header rows (immediately followed by | --- |)
+        if (
+            line.startswith("|")
+            and idx + 1 < len(lines)
+            and set(lines[idx + 1].strip()) <= set("|-: ")
+            and "-" in lines[idx + 1]
+        ):
+            continue
+        if line.startswith("|") and line.endswith("|"):
+            line = " ".join(cell.strip() for cell in line.strip("|").split("|") if cell.strip())
+        line = _BULLET_PREFIX_RE.sub("", line).strip()
+        line = line.replace("**", "").strip()
+
+        for sentence in _SENTENCE_SPLIT_RE.split(line):
+            cleaned = sentence.strip()
+            if not cleaned or _CITATION_RE.search(cleaned):
+                continue
+            words = cleaned.split()
+            if len(cleaned) < 35 or len(words) < 6:
+                continue
+            lower = cleaned.lower()
+            if lower.startswith(
+                (
+                    "observed evidence",
+                    "hypotheses",
+                    "missing data",
+                    "in summary",
+                    "overall",
+                    "to summarize",
+                    "recommendation",
+                    "note:",
+                )
+            ):
+                continue
+            if _MISSING_DATA_RE.search(cleaned):
+                continue
+            if _STATS_ONLY_RE.search(cleaned) and not re.search(
+                r"\b(said|mentions?|talks?|explains?|opens?|hooks?|shows?|describes?)\b",
+                lower,
+            ):
+                continue
+            uncited += 1
+
+    return uncited
+
+
 def verify_citations(
     response_text: str,
     retrieved_chunks: Sequence[Mapping[str, Any]],
@@ -130,9 +235,13 @@ def verify_citations(
     video_a_duration: float | None = None,
     video_b_duration: float | None = None,
     tolerance_seconds: float = 2.0,
+    window_seconds: tuple[int, int] | None = None,
 ) -> GroundingReport:
-    """Verify each emitted citation falls inside a retrieved chunk for that video."""
+    """Verify each emitted citation falls inside a retrieved chunk and optional window."""
     parsed = parse_citations(response_text)
+    uncited_claims = count_uncited_claims(response_text, retrieved_chunks)
+    window_list = [window_seconds[0], window_seconds[1]] if window_seconds else None
+
     if not parsed:
         return GroundingReport(
             total_citations=0,
@@ -141,6 +250,9 @@ def verify_citations(
             grounding_rate=1.0,
             verified_tags=[],
             invalid_tags=[],
+            window_seconds=window_list,
+            out_of_window_citations=[],
+            uncited_claims=uncited_claims,
         )
 
     ranges_by_label: dict[str, list[tuple[float, float]]] = {"A": [], "B": []}
@@ -158,8 +270,14 @@ def verify_citations(
 
     verified_tags: list[str] = []
     invalid_tags: list[str] = []
+    out_of_window_citations: list[str] = []
 
     for cit in parsed:
+        if window_seconds is not None:
+            w_start, w_end = window_seconds
+            if cit.seconds < w_start or cit.seconds > w_end:
+                out_of_window_citations.append(cit.raw)
+
         max_dur = durations.get(cit.label)
         if max_dur is not None and cit.seconds > max_dur + tolerance_seconds:
             invalid_tags.append(cit.raw)
@@ -184,6 +302,9 @@ def verify_citations(
         grounding_rate=round(verified / total, 4),
         verified_tags=verified_tags,
         invalid_tags=invalid_tags,
+        window_seconds=window_list,
+        out_of_window_citations=out_of_window_citations,
+        uncited_claims=uncited_claims,
     )
 
 

@@ -8,7 +8,6 @@ import {
   MessageSquare,
   Users,
   Youtube,
-  Instagram,
   Play,
   ExternalLink,
   X,
@@ -338,7 +337,7 @@ export function VideoInputCard({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && onSubmit()}
-          placeholder="Paste YouTube or Instagram Reel URL…"
+          placeholder="Paste YouTube URL…"
           className="flex-1 bg-white dark:bg-[#13131F] border border-gray-200 dark:border-transparent rounded-lg px-3 py-2 text-sm text-gray-900 dark:text-white placeholder:text-gray-400 dark:placeholder:text-white/30 transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[#7C3AED]/50 focus-visible:outline-none focus:border-[#7C3AED]/50"
         />
         <button
@@ -350,11 +349,11 @@ export function VideoInputCard({
         </button>
       </div>
 
-      {/* Supported Platforms */}
-      <div className="flex items-center gap-2 mt-2.5 text-gray-400 dark:text-[#6B7280] text-xs">
+      {/* Supported Platform */}
+      <div className="flex items-center gap-1.5 mt-2.5 text-gray-400 dark:text-[#6B7280] text-xs">
         <span className="font-mono text-[10px] uppercase tracking-wider select-none">Supported:</span>
         <Youtube className="w-4 h-4 text-gray-400 dark:text-[#6B7280]" />
-        <Instagram className="w-4 h-4 text-gray-400 dark:text-[#6B7280]" />
+        <span className="font-mono text-[10px] select-none">YouTube</span>
       </div>
     </div>
   );
