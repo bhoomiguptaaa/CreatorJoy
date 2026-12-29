@@ -17,6 +17,8 @@ import type {
   IngestResponse,
   ProjectCreateInput,
   ProjectItem,
+  RetentionCurve,
+  RetentionImportInput,
   ThreadHistoryResponse,
 } from "./types";
 
@@ -284,6 +286,63 @@ export async function disconnectChannel(
     },
   );
   return jsonOrThrow<{ deleted: boolean; id: string; revoked: boolean }>(res);
+}
+
+export async function importRetentionCurve(
+  input: RetentionImportInput,
+  auth?: ProjectAuthOptions,
+  signal?: AbortSignal,
+): Promise<RetentionCurve> {
+  const res = await fetch(`${API_BASE}/api/retention/import`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...buildProjectAuthHeaders(auth),
+    },
+    body: JSON.stringify(input),
+    signal,
+  });
+  return jsonOrThrow<RetentionCurve>(res);
+}
+
+export async function getRetentionCurve(
+  videoId: string,
+  auth?: ProjectAuthOptions,
+  options?: { thresholdPct?: number; maxDropoffs?: number },
+  signal?: AbortSignal,
+): Promise<RetentionCurve> {
+  const qs = new URLSearchParams();
+  if (options?.thresholdPct !== undefined) {
+    qs.set("threshold_pct", String(options.thresholdPct));
+  }
+  if (options?.maxDropoffs !== undefined) {
+    qs.set("max_dropoffs", String(options.maxDropoffs));
+  }
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  const res = await fetch(
+    `${API_BASE}/api/retention/${encodeURIComponent(videoId)}${suffix}`,
+    {
+      headers: buildProjectAuthHeaders(auth),
+      signal,
+    },
+  );
+  return jsonOrThrow<RetentionCurve>(res);
+}
+
+export async function deleteRetentionCurve(
+  videoId: string,
+  auth?: ProjectAuthOptions,
+  signal?: AbortSignal,
+): Promise<{ deleted: boolean; video_id: string }> {
+  const res = await fetch(
+    `${API_BASE}/api/retention/${encodeURIComponent(videoId)}`,
+    {
+      method: "DELETE",
+      headers: buildProjectAuthHeaders(auth),
+      signal,
+    },
+  );
+  return jsonOrThrow<{ deleted: boolean; video_id: string }>(res);
 }
 
 export { ApiError };

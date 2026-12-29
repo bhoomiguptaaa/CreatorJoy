@@ -186,3 +186,48 @@ class ChannelSyncOut(BaseModel):
     connection: ChannelConnectionOut
     synced_count: int
     videos: list[ChannelVideoOut]
+
+
+# ─── Retention Curves & Drop-Off Alignment (F9) ───────────────────────────
+
+
+class RetentionPoint(BaseModel):
+    t_sec: int = Field(..., ge=0, le=86400)
+    retention_pct: float = Field(..., ge=0.0, le=100.0)
+
+
+class RetentionImportRequest(BaseModel):
+    video_id: str = Field(..., min_length=1, max_length=300)
+    source: Literal["csv", "json", "youtube_analytics"] = "json"
+    duration_seconds: int | None = Field(default=None, ge=1, le=86400)
+    points: list[RetentionPoint] | None = None
+    csv_text: str | None = Field(default=None, max_length=250_000)
+    drop_threshold_pct: float = Field(default=3.0, ge=0.5, le=100.0)
+    max_dropoffs: int = Field(default=5, ge=1, le=20)
+
+
+class RetentionDropOff(BaseModel):
+    start_sec: int
+    end_sec: int
+    from_pct: float
+    to_pct: float
+    drop_pct: float
+    delta_pct: float
+    citation_tag: str | None = None
+    chunk_id: str | None = None
+    chunk_start_sec: float | None = None
+    chunk_end_sec: float | None = None
+    chunk_type: str | None = None
+    transcript_excerpt: str | None = None
+
+
+class RetentionCurveOut(BaseModel):
+    id: str
+    owner_id: str
+    video_id: str
+    source: Literal["csv", "json", "youtube_analytics"]
+    duration_seconds: int | None = None
+    points: list[RetentionPoint]
+    drop_offs: list[RetentionDropOff]
+    created_at: datetime
+    updated_at: datetime

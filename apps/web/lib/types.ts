@@ -179,3 +179,47 @@ export interface ChannelSyncResponse {
   synced_count: number;
   videos: ChannelVideo[];
 }
+
+export type RetentionSource = "csv" | "json" | "youtube_analytics";
+
+export interface RetentionPoint {
+  t_sec: number;
+  retention_pct: number;
+}
+
+export interface RetentionDropOff {
+  start_sec: number;
+  end_sec: number;
+  from_pct: number;
+  to_pct: number;
+  drop_pct: number;
+  delta_pct: number;
+  citation_tag?: string | null;
+  chunk_id?: string | null;
+  chunk_start_sec?: number | null;
+  chunk_end_sec?: number | null;
+  chunk_type?: string | null;
+  transcript_excerpt?: string | null;
+}
+
+export interface RetentionCurve {
+  id: string;
+  owner_id: string;
+  video_id: string;
+  source: RetentionSource;
+  duration_seconds?: number | null;
+  points: RetentionPoint[];
+  drop_offs: RetentionDropOff[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RetentionImportInput {
+  video_id: string;
+  source: RetentionSource;
+  duration_seconds?: number | null;
+  points?: RetentionPoint[];
+  csv_text?: string;
+  drop_threshold_pct?: number;
+  max_dropoffs?: number;
+}

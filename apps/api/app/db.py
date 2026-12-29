@@ -90,6 +90,25 @@ CREATE INDEX IF NOT EXISTS idx_channel_videos_expires
     ON channel_videos(expires_at);
 """
 
+RETENTION_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS retention_curves (
+    id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_id         TEXT NOT NULL,
+    video_id         TEXT NOT NULL,
+    source           TEXT NOT NULL CHECK (source IN ('csv', 'json', 'youtube_analytics')),
+    duration_seconds INT,
+    points_json      JSONB NOT NULL,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_retention_curves_owner_video
+    ON retention_curves(owner_id, video_id);
+
+CREATE INDEX IF NOT EXISTS idx_retention_curves_owner_updated
+    ON retention_curves(owner_id, updated_at DESC);
+"""
+
 
 async def ensure_projects_table(pool: asyncpg.Pool) -> None:
     """Idempotently ensure the projects table and owner index exist."""
@@ -99,6 +118,11 @@ async def ensure_projects_table(pool: asyncpg.Pool) -> None:
 async def ensure_channel_connections_table(pool: asyncpg.Pool) -> None:
     """Idempotently ensure connected_channels and channel_videos tables exist."""
     await pool.execute(CHANNELS_SCHEMA_SQL)
+
+
+async def ensure_retention_curves_table(pool: asyncpg.Pool) -> None:
+    """Idempotently ensure the retention_curves table and indexes exist."""
+    await pool.execute(RETENTION_SCHEMA_SQL)
 
 
 @asynccontextmanager
@@ -113,6 +137,7 @@ async def db_lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
     await ensure_projects_table(pool)
     await ensure_channel_connections_table(pool)
+    await ensure_retention_curves_table(pool)
     app.state.db_pool = pool
     try:
         yield

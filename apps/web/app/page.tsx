@@ -15,6 +15,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { SavedProjects } from "@/components/SavedProjects";
 import { ConnectedChannelCard } from "@/components/ConnectedChannelCard";
+import { RetentionPanel } from "@/components/RetentionPanel";
 import {
   ApiError,
   buildChatUrl,
@@ -582,6 +583,15 @@ export default function Home() {
                     comments: videoB.comment_count,
                     engagementRate: videoB.engagement_rate,
                   }}
+                />
+              )}
+
+              {hasVideos && !ingesting && (
+                <RetentionPanel
+                  videoA={videoA}
+                  videoB={videoB}
+                  ingesting={ingesting}
+                  onSeek={handleCitationClick}
                 />
               )}
 
