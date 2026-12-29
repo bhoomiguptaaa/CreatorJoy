@@ -11,7 +11,6 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, HttpUrl
 
-
 # ─── Ingest ───────────────────────────────────────────────────────────────
 
 
@@ -37,6 +36,9 @@ class VideoMetadata(BaseModel):
     language: str | None = None
     transcript_source: Literal["native_captions", "whisper_fallback"] | None = None
     ingested_at: datetime
+    cache_hit: bool | None = None
+    ingest_ms: int | None = None
+    chunk_count: int | None = None
 
 
 class IngestResponse(BaseModel):

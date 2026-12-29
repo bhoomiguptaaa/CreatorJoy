@@ -8,8 +8,8 @@ We use asyncpg directly (no ORM) for two reasons:
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import AsyncIterator
 
 import asyncpg
 from fastapi import FastAPI

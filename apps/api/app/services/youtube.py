@@ -22,6 +22,7 @@ them in ``asyncio.to_thread`` so the event loop isn't blocked.
 from __future__ import annotations
 
 import base64
+import contextlib
 import logging
 import re
 import tempfile
@@ -52,14 +53,13 @@ def _resolve_cookies_file() -> str | None:
         try:
             decoded = base64.b64decode(settings.yt_cookies_b64)
             # Write to a temp file that persists for the process lifetime
-            tmp = tempfile.NamedTemporaryFile(
+            with tempfile.NamedTemporaryFile(
                 delete=False, suffix=".txt", prefix="yt_cookies_"
-            )
-            tmp.write(decoded)
-            tmp.flush()
-            tmp.close()
-            logger.info("Decoded YT_COOKIES_B64 → %s", tmp.name)
-            return tmp.name
+            ) as tmp:
+                tmp.write(decoded)
+                tmp.flush()
+                logger.info("Decoded YT_COOKIES_B64 → %s", tmp.name)
+                return tmp.name
         except Exception as e:
             logger.warning("Failed to decode YT_COOKIES_B64: %s", e)
     return None
@@ -343,10 +343,8 @@ def fetch_video_info_ytapi(video_id: str) -> VideoInfo:
     published = snippet.get("publishedAt", "")
     upload_date = None
     if published:
-        try:
+        with contextlib.suppress(ValueError):
             upload_date = datetime.fromisoformat(published.replace("Z", "+00:00")).date()
-        except ValueError:
-            pass
 
     return VideoInfo(
         video_id=video_id,
@@ -467,10 +465,8 @@ def download_audio(video_id: str, dest_dir: str | Path) -> Path:
     for name, fragment in _auth_strategies():
         # Wipe any leftover from a previous strategy's failed attempt
         for stale in dest_dir.glob(f"{video_id}.*"):
-            try:
+            with contextlib.suppress(OSError):
                 stale.unlink()
-            except OSError:
-                pass
 
         opts = {**_BASE_AUDIO_OPTS, **fragment, "outtmpl": outtmpl}
         try:
@@ -502,10 +498,8 @@ def download_audio(video_id: str, dest_dir: str | Path) -> Path:
                 "audio strategy=%s produced empty/tiny file (%d bytes) for %s",
                 name, size, video_id,
             )
-            try:
+            with contextlib.suppress(OSError):
                 path.unlink()
-            except OSError:
-                pass
             continue
 
         logger.info(

@@ -12,8 +12,10 @@ on the video row for analytics.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 import tempfile
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -250,26 +252,42 @@ async def fetch_supadata_transcript(video_id: str) -> list[TranscriptSegment]:
 # ─── Public API ───────────────────────────────────────────────────────────
 
 
+TranscriptStageCallback = Callable[[str], Awaitable[None] | None]
+
+
+async def _emit_stage(cb: TranscriptStageCallback | None, stage: str) -> None:
+    if cb is None:
+        return
+    res = cb(stage)
+    if inspect.isawaitable(res):
+        await res
+
+
 async def fetch_transcript(
     video_id: str,
+    *,
+    on_stage: TranscriptStageCallback | None = None,
 ) -> tuple[list[TranscriptSegment], TranscriptSource]:
-    """Two-stage fetch. Native captions first, Whisper fallback otherwise.
+    """Three-stage fetch. Native captions, Supadata API, then Whisper fallback.
 
-    Raises if BOTH paths fail — the ingest orchestrator turns that into a
+    Raises if all paths fail — the ingest orchestrator turns that into a
     user-facing error.
     """
     # Stage 1: native captions via youtube-transcript-api
     native = await fetch_native_captions(video_id)
     if native:
+        await _emit_stage(on_stage, "native_captions")
         return native, "native_captions"
 
     # Stage 1b: Supadata API — works from any server IP, no bot detection
+    await _emit_stage(on_stage, "supadata")
     supadata = await fetch_supadata_transcript(video_id)
     if supadata:
         return supadata, "native_captions"
 
     # Stage 2: Whisper fallback via yt-dlp audio download
     logger.info("falling back to Whisper for %s", video_id)
+    await _emit_stage(on_stage, "whisper_fallback")
     try:
         whisper = await asyncio.wait_for(fetch_whisper_fallback(video_id), timeout=90.0)
     except TimeoutError as err:

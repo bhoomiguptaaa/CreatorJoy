@@ -7,12 +7,16 @@ import { VideoInputCard, type SeekRequest } from "@/components/VideoInputCard";
 import { AnalyzeButton } from "@/components/AnalyzeButton";
 import { MetricsTable } from "@/components/MetricsTable";
 import { ChatPanel, type PanelMessage } from "@/components/ChatPanel";
-import { LoadingOverlay } from "@/components/LoadingOverlay";
+import {
+  LoadingOverlay,
+  type IngestProgressMap,
+} from "@/components/LoadingOverlay";
 import { EmptyState } from "@/components/EmptyState";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import {
   ApiError,
   buildChatUrl,
+  buildIngestStreamUrl,
   fetchThreadHistory,
   ingestVideos,
 } from "@/lib/api";
@@ -22,8 +26,8 @@ import {
   getThreadIdForPair,
   resetThreadIdForPair,
 } from "@/lib/format";
-import { openChatStream } from "@/lib/sse";
-import type { VideoMetadata } from "@/lib/types";
+import { openChatStream, openIngestStream } from "@/lib/sse";
+import type { IngestResponse, VideoMetadata } from "@/lib/types";
 
 type VideoData = VideoMetadata;
 
@@ -40,6 +44,11 @@ interface RecentPair {
 const RECENT_PAIRS_KEY = "creatorjoy_recent_pairs";
 const MAX_RECENT_PAIRS = 5;
 
+const INITIAL_INGEST_PROGRESS: IngestProgressMap = {
+  A: { status: "active", message: "Connecting to ingestion stream…" },
+  B: { status: "pending", message: "Waiting for Video A…" },
+};
+
 export default function Home() {
   const [urlA, setUrlA] = useState("");
   const [urlB, setUrlB] = useState("");
@@ -47,6 +56,9 @@ export default function Home() {
   const [videoB, setVideoB] = useState<VideoData | null>(null);
   const [messages, setMessages] = useState<PanelMessage[]>([]);
   const [ingesting, setIngesting] = useState(false);
+  const [ingestProgress, setIngestProgress] = useState<IngestProgressMap>(
+    INITIAL_INGEST_PROGRESS
+  );
   const [chatLoading, setChatLoading] = useState(false);
   const [streamEnabled, setStreamEnabled] = useState(true);
   const [ingestError, setIngestError] = useState<string | null>(null);
@@ -69,6 +81,7 @@ export default function Home() {
   });
 
   const closeStreamRef = useRef<(() => void) | null>(null);
+  const closeIngestRef = useRef<(() => void) | null>(null);
   const seekNonceRef = useRef(0);
 
   useEffect(() => {
@@ -105,6 +118,51 @@ export default function Home() {
     setSeekState({ A: null, B: null });
   };
 
+  const finalizeIngest = async (
+    res: IngestResponse,
+    targetA: string,
+    targetB: string
+  ) => {
+    setVideoA(res.video_a);
+    setVideoB(res.video_b);
+
+    const pairThreadId = getThreadIdForPair(
+      res.video_a.video_id,
+      res.video_b.video_id
+    );
+    setThreadId(pairThreadId);
+
+    saveRecentPair({
+      urlA: targetA,
+      urlB: targetB,
+      titleA: res.video_a.title,
+      titleB: res.video_b.title,
+      videoAId: res.video_a.video_id,
+      videoBId: res.video_b.video_id,
+      savedAt: new Date().toISOString(),
+    });
+
+    try {
+      const history = await fetchThreadHistory(pairThreadId);
+      if (history.messages.length > 0) {
+        setMessages(
+          history.messages.map((m) => ({
+            role: m.role,
+            content: m.content,
+            citations: m.citations,
+            timestamp: new Date(m.created_at).toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+            isStreaming: false,
+          }))
+        );
+      }
+    } catch {
+      // Non-fatal if history restore fails
+    }
+  };
+
   const handleIngest = async (overrideUrlA?: string, overrideUrlB?: string) => {
     const targetA = (overrideUrlA ?? urlA).trim();
     const targetB = (overrideUrlB ?? urlB).trim();
@@ -114,54 +172,94 @@ export default function Home() {
     if (overrideUrlB !== undefined) setUrlB(targetB);
 
     closeStreamRef.current?.();
+    closeIngestRef.current?.();
     resetPlayerState();
     setIngesting(true);
     setIngestError(null);
+    setIngestProgress({
+      A: { status: "active", message: "Connecting to ingestion stream…" },
+      B: { status: "pending", message: "Waiting for Video A…" },
+    });
     setVideoA(null);
     setVideoB(null);
     setMessages([]);
     setChatLoading(false);
 
     try {
-      const res = await ingestVideos(targetA, targetB);
-      setVideoA(res.video_a);
-      setVideoB(res.video_b);
+      const res = await new Promise<IngestResponse>((resolve, reject) => {
+        let receivedAnyEvent = false;
+        const stream = openIngestStream(buildIngestStreamUrl(targetA, targetB));
+        closeIngestRef.current = () => stream.close();
 
-      const pairThreadId = getThreadIdForPair(
-        res.video_a.video_id,
-        res.video_b.video_id
-      );
-      setThreadId(pairThreadId);
+        stream.on("progress", (ev) => {
+          receivedAnyEvent = true;
+          setIngestProgress((prev) => ({
+            ...prev,
+            [ev.video_label]: {
+              ...prev[ev.video_label],
+              status: "active",
+              stage: ev.stage,
+              message: ev.message,
+              cacheHit: ev.cache_hit ?? prev[ev.video_label].cacheHit,
+              ingestMs: ev.ingest_ms ?? prev[ev.video_label].ingestMs,
+              chunkCount: ev.chunk_count ?? prev[ev.video_label].chunkCount,
+            },
+          }));
+        });
 
-      saveRecentPair({
-        urlA: targetA,
-        urlB: targetB,
-        titleA: res.video_a.title,
-        titleB: res.video_b.title,
-        videoAId: res.video_a.video_id,
-        videoBId: res.video_b.video_id,
-        savedAt: new Date().toISOString(),
+        stream.on("video_done", (ev) => {
+          receivedAnyEvent = true;
+          if (ev.video_label === "A") {
+            setVideoA(ev.video);
+          } else {
+            setVideoB(ev.video);
+          }
+          setIngestProgress((prev) => ({
+            ...prev,
+            [ev.video_label]: {
+              status: "done",
+              stage: ev.video.cache_hit ? "cache_hit" : "saving",
+              message: ev.video.cache_hit
+                ? `Loaded from 24h cache (${ev.video.ingest_ms ?? 0}ms)`
+                : "Ingestion complete",
+              title: ev.video.title,
+              cacheHit: ev.video.cache_hit ?? false,
+              ingestMs: ev.video.ingest_ms ?? undefined,
+              chunkCount: ev.video.chunk_count ?? undefined,
+            },
+            ...(ev.video_label === "A"
+              ? {
+                  B: {
+                    ...prev.B,
+                    status: "active",
+                    message: "Starting Video B…",
+                  },
+                }
+              : {}),
+          }));
+        });
+
+        stream.on("done", (payload) => {
+          closeIngestRef.current = null;
+          resolve(payload);
+        });
+
+        stream.on("fail", async (err) => {
+          closeIngestRef.current = null;
+          if (!receivedAnyEvent && err.isConnectionError) {
+            try {
+              const fallbackRes = await ingestVideos(targetA, targetB);
+              resolve(fallbackRes);
+            } catch (fallbackErr) {
+              reject(fallbackErr);
+            }
+          } else {
+            reject(new Error(err.message));
+          }
+        });
       });
 
-      try {
-        const history = await fetchThreadHistory(pairThreadId);
-        if (history.messages.length > 0) {
-          setMessages(
-            history.messages.map((m) => ({
-              role: m.role,
-              content: m.content,
-              citations: m.citations,
-              timestamp: new Date(m.created_at).toLocaleTimeString([], {
-                hour: "2-digit",
-                minute: "2-digit",
-              }),
-              isStreaming: false,
-            }))
-          );
-        }
-      } catch {
-        // Non-fatal if history restore fails
-      }
+      await finalizeIngest(res, targetA, targetB);
     } catch (e) {
       setIngestError(
         e instanceof ApiError
@@ -336,12 +434,14 @@ export default function Home() {
 
   const handleNewAnalysis = () => {
     closeStreamRef.current?.();
+    closeIngestRef.current?.();
     resetPlayerState();
     setVideoA(null);
     setVideoB(null);
     setUrlA("");
     setUrlB("");
     setMessages([]);
+    setIngesting(false);
     setChatLoading(false);
     setIngestError(null);
     setThreadId(crypto.randomUUID());
@@ -374,6 +474,10 @@ export default function Home() {
       comments: v.comment_count,
       subscribers: v.follower_count ?? 0,
       engagementRate: v.engagement_rate,
+      cacheHit: v.cache_hit,
+      ingestMs: v.ingest_ms,
+      chunkCount: v.chunk_count,
+      transcriptSource: v.transcript_source,
     };
   };
 
@@ -381,7 +485,7 @@ export default function Home() {
 
   return (
     <>
-      <LoadingOverlay visible={ingesting} />
+      <LoadingOverlay visible={ingesting} progress={ingestProgress} />
 
       <div className="min-h-screen bg-[#F5F5F7] dark:bg-[#0a0a0f] text-gray-900 dark:text-[#F9FAFB] flex flex-col transition-colors duration-200">
         <Navbar

@@ -18,6 +18,23 @@ export interface VideoMetadata {
   language?: string | null;
   transcript_source?: "native_captions" | "whisper_fallback" | null;
   ingested_at: string;
+  cache_hit?: boolean | null;
+  ingest_ms?: number | null;
+  chunk_count?: number | null;
+}
+
+export interface IngestProgressEvent {
+  video_label: "A" | "B";
+  stage: string;
+  message: string;
+  cache_hit?: boolean;
+  chunk_count?: number;
+  ingest_ms?: number;
+}
+
+export interface IngestVideoDoneEvent {
+  video_label: "A" | "B";
+  video: VideoMetadata;
 }
 
 export interface IngestResponse {

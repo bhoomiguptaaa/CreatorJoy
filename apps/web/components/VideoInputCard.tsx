@@ -49,6 +49,10 @@ interface VideoInputCardProps {
     comments: number;
     subscribers: number;
     engagementRate: number;
+    cacheHit?: boolean | null;
+    ingestMs?: number | null;
+    chunkCount?: number | null;
+    transcriptSource?: "native_captions" | "whisper_fallback" | null;
   };
 }
 
@@ -260,6 +264,46 @@ export function VideoInputCard({
               {formatRate(video.engagementRate)}
             </div>
           </div>
+
+          {/* Cache-hit / Fresh ingestion telemetry badge */}
+          {typeof video.cacheHit === "boolean" && (
+            <div className="flex items-center justify-between gap-2 select-none">
+              <span
+                title={
+                  video.chunkCount != null
+                    ? `${video.chunkCount} chunks indexed`
+                    : undefined
+                }
+                className={
+                  video.cacheHit
+                    ? "inline-flex items-center gap-1 font-mono text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25"
+                    : isA
+                      ? "inline-flex items-center gap-1 font-mono text-[10px] px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-700 dark:text-purple-300 border border-purple-500/20"
+                      : "inline-flex items-center gap-1 font-mono text-[10px] px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border border-cyan-500/20"
+                }
+              >
+                {video.cacheHit ? (
+                  <>
+                    Cache hit
+                    {video.ingestMs != null ? ` · ${video.ingestMs}ms` : ""}
+                  </>
+                ) : (
+                  <>
+                    Fresh
+                    {video.transcriptSource ? ` · ${video.transcriptSource}` : ""}
+                    {video.ingestMs != null
+                      ? ` · ${(video.ingestMs / 1000).toFixed(1)}s`
+                      : ""}
+                  </>
+                )}
+              </span>
+              {video.chunkCount != null && (
+                <span className="font-mono text-[10px] text-gray-400 dark:text-[#6B7280]">
+                  {video.chunkCount} chunks
+                </span>
+              )}
+            </div>
+          )}
 
           {/* Visual Chunk & Citation Timeline */}
           <ChunkTimeline

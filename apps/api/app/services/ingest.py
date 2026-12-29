@@ -9,8 +9,12 @@ can call. Handles the cache check at the front and writes both
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
-from datetime import datetime, timedelta, timezone
+import time
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import asyncpg
 
@@ -22,6 +26,18 @@ from app.services.chunker import Chunk, chunk_transcript
 from app.services.transcripts import TranscriptSegment, fetch_transcript
 
 logger = logging.getLogger(__name__)
+
+ProgressCallback = Callable[[dict[str, Any]], Awaitable[None] | None]
+
+
+async def _emit_progress(
+    on_progress: ProgressCallback | None, payload: dict[str, Any]
+) -> None:
+    if on_progress is None:
+        return
+    result = on_progress(payload)
+    if inspect.isawaitable(result):
+        await result
 
 
 # ─── Cache check ──────────────────────────────────────────────────────────
@@ -36,7 +52,8 @@ async def _load_cached_video(
         SELECT video_id, url, title, channel_name, channel_id, follower_count,
                view_count, like_count, comment_count, engagement_rate,
                duration_seconds, upload_date, thumbnail_url, language,
-               transcript_source, ingested_at, last_refreshed_at
+               transcript_source, ingested_at, last_refreshed_at,
+               (SELECT COUNT(*) FROM chunks c WHERE c.video_id = videos.video_id) AS chunk_count
         FROM videos
         WHERE video_id = $1
         """,
@@ -45,10 +62,11 @@ async def _load_cached_video(
     if not row:
         return None
 
-    age = datetime.now(timezone.utc) - row["last_refreshed_at"]
+    age = datetime.now(UTC) - row["last_refreshed_at"]
     if age > timedelta(seconds=settings.video_cache_ttl_seconds):
         return None
 
+    row_dict = dict(row)
     return VideoMetadata(
         video_id=row["video_id"],
         url=row["url"],
@@ -66,6 +84,7 @@ async def _load_cached_video(
         language=row["language"],
         transcript_source=row["transcript_source"],
         ingested_at=row["ingested_at"],
+        chunk_count=row_dict.get("chunk_count"),
     )
 
 
@@ -103,7 +122,7 @@ async def _resolve_channel_followers(
         channel_id,
     )
     if row:
-        age = datetime.now(timezone.utc) - row["last_refreshed_at"]
+        age = datetime.now(UTC) - row["last_refreshed_at"]
         if age <= timedelta(seconds=settings.video_cache_ttl_seconds):
             return row["follower_count"]
 
@@ -157,8 +176,7 @@ async def _persist_video_and_chunks(
     """Atomic write of the video row + all chunk rows. Returns ingested_at."""
     transcript_jsonb = [seg.to_dict() for seg in transcript]
 
-    async with pool.acquire() as conn:
-        async with conn.transaction():
+    async with pool.acquire() as conn, conn.transaction():
             ingested_at = await conn.fetchval(
                 """
                 INSERT INTO videos (
@@ -252,18 +270,45 @@ class IngestError(RuntimeError):
 
 
 async def ingest_video(
-    pool: asyncpg.Pool, embedder: Embedder, url_or_id: str
+    pool: asyncpg.Pool,
+    embedder: Embedder,
+    url_or_id: str,
+    *,
+    on_progress: ProgressCallback | None = None,
 ) -> VideoMetadata:
     """Ingest a single video end-to-end. Returns the canonical metadata bundle."""
+    started_at = time.perf_counter()
     video_id = youtube.extract_video_id(url_or_id)
 
     # 1. Cache check
+    await _emit_progress(
+        on_progress,
+        {"stage": "cache_check", "message": "Checking 24h Postgres cache…"},
+    )
     cached = await _load_cached_video(pool, video_id)
     if cached is not None:
         logger.info("cache hit for %s (age within TTL)", video_id)
-        return cached
+        ingest_ms = round((time.perf_counter() - started_at) * 1000)
+        cached_with_telemetry = cached.model_copy(
+            update={"cache_hit": True, "ingest_ms": ingest_ms}
+        )
+        await _emit_progress(
+            on_progress,
+            {
+                "stage": "cache_hit",
+                "message": f"Loaded from 24h cache ({ingest_ms}ms)",
+                "cache_hit": True,
+                "ingest_ms": ingest_ms,
+                **({"chunk_count": cached.chunk_count} if cached.chunk_count is not None else {}),
+            },
+        )
+        return cached_with_telemetry
 
     # 2. Metadata — YouTube Data API v3 first (no bot risk), yt-dlp fallback
+    await _emit_progress(
+        on_progress,
+        {"stage": "metadata", "message": "Fetching video metadata…"},
+    )
     try:
         info = await asyncio.to_thread(youtube.fetch_video_info_ytapi, video_id)
         logger.info("metadata via YouTube Data API v3 for %s", video_id)
@@ -285,9 +330,31 @@ async def ingest_video(
         info.view_count, info.like_count, info.comment_count
     )
 
-    # 5. Transcript (native + Whisper fallback)
+    # 5. Transcript (native + Supadata + Whisper fallback)
+    await _emit_progress(
+        on_progress,
+        {
+            "stage": "transcript",
+            "message": "Extracting transcript (native_captions)…",
+        },
+    )
+
+    async def _on_transcript_stage(stage: str) -> None:
+        labels = {
+            "native_captions": "Transcript resolved (native_captions)",
+            "supadata": "Fetching transcript (supadata)…",
+            "whisper_fallback": "Transcribing audio (whisper_fallback)…",
+        }
+        await _emit_progress(
+            on_progress,
+            {
+                "stage": "transcript",
+                "message": labels.get(stage, f"Fetching transcript ({stage})…"),
+            },
+        )
+
     try:
-        transcript, source = await fetch_transcript(video_id)
+        transcript, source = await fetch_transcript(video_id, on_stage=_on_transcript_stage)
     except Exception as e:
         raise IngestError(f"failed to transcribe {video_id}: {e}") from e
     if not transcript:
@@ -297,12 +364,37 @@ async def ingest_video(
     chunks = chunk_transcript(transcript, video_id=video_id)
     if not chunks:
         raise IngestError(f"chunker produced no chunks for {video_id}")
+    chunk_count = len(chunks)
+    await _emit_progress(
+        on_progress,
+        {
+            "stage": "chunking",
+            "message": f"Created {chunk_count} timestamped chunks",
+            "chunk_count": chunk_count,
+        },
+    )
 
     # 7. Embed (CPU-bound — run in thread)
+    await _emit_progress(
+        on_progress,
+        {
+            "stage": "embedding",
+            "message": f"Embedding {chunk_count} chunks ({settings.embedding_model})…",
+            "chunk_count": chunk_count,
+        },
+    )
     texts = [c.text for c in chunks]
     embeddings = await asyncio.to_thread(embedder.embed, texts)
 
     # 8. Persist
+    await _emit_progress(
+        on_progress,
+        {
+            "stage": "saving",
+            "message": "Saving metadata & vectors to Postgres…",
+            "chunk_count": chunk_count,
+        },
+    )
     ingested_at = await _persist_video_and_chunks(
         pool=pool,
         video=info,
@@ -313,6 +405,8 @@ async def ingest_video(
         chunks=chunks,
         embeddings=embeddings,
     )
+
+    ingest_ms = round((time.perf_counter() - started_at) * 1000)
 
     return VideoMetadata(
         video_id=info.video_id,
@@ -331,4 +425,7 @@ async def ingest_video(
         language=info.language,
         transcript_source=source,
         ingested_at=ingested_at,
+        cache_hit=False,
+        ingest_ms=ingest_ms,
+        chunk_count=chunk_count,
     )

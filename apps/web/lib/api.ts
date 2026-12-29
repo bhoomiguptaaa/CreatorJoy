@@ -49,6 +49,14 @@ export async function ingestVideos(
   return jsonOrThrow<IngestResponse>(res);
 }
 
+export function buildIngestStreamUrl(urlA: string, urlB: string): string {
+  const qs = new URLSearchParams({
+    url_a: urlA,
+    url_b: urlB,
+  });
+  return `${API_BASE}/api/ingest/stream?${qs.toString()}`;
+}
+
 export async function fetchThreadHistory(
   threadId: string,
   signal?: AbortSignal,
