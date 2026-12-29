@@ -7,11 +7,13 @@ import { useTheme } from "next-themes";
 interface NavbarProps {
   onNewAnalysis?: () => void;
   onExport?: () => void;
+  exportDisabled?: boolean;
 }
 
 export function Navbar({
   onNewAnalysis,
   onExport,
+  exportDisabled = false,
 }: NavbarProps) {
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
@@ -46,7 +48,13 @@ export function Navbar({
         {/* Export Report button (Ghost style) */}
         <button
           onClick={onExport}
-          className="bg-transparent text-gray-600 dark:text-white/40 hover:text-gray-900 dark:hover:text-white px-3.5 py-1.5 text-xs font-medium transition-colors duration-150 rounded-lg focus-visible:ring-2 focus-visible:ring-[#7C3AED]/50 focus-visible:outline-none"
+          disabled={exportDisabled}
+          title={
+            exportDisabled
+              ? "Ingest two videos first to export a report"
+              : "Download Markdown analysis report"
+          }
+          className="bg-transparent text-gray-600 dark:text-white/40 hover:text-gray-900 dark:hover:text-white px-3.5 py-1.5 text-xs font-medium transition-colors duration-150 rounded-lg cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-[#7C3AED]/50 focus-visible:outline-none"
         >
           Export Report
         </button>

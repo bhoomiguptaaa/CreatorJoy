@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { History } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { VideoInputCard } from "@/components/VideoInputCard";
 import { AnalyzeButton } from "@/components/AnalyzeButton";
@@ -9,12 +10,35 @@ import { ChatPanel, type PanelMessage } from "@/components/ChatPanel";
 import { LoadingOverlay } from "@/components/LoadingOverlay";
 import { EmptyState } from "@/components/EmptyState";
 import { ErrorBanner } from "@/components/ErrorBanner";
-import { ApiError, ingestVideos, buildChatUrl } from "@/lib/api";
-import { formatDuration } from "@/lib/format";
+import {
+  ApiError,
+  buildChatUrl,
+  fetchThreadHistory,
+  ingestVideos,
+} from "@/lib/api";
+import { downloadMarkdownReport } from "@/lib/exportReport";
+import {
+  formatDuration,
+  getThreadIdForPair,
+  resetThreadIdForPair,
+} from "@/lib/format";
 import { openChatStream } from "@/lib/sse";
 import type { VideoMetadata } from "@/lib/types";
 
 type VideoData = VideoMetadata;
+
+interface RecentPair {
+  urlA: string;
+  urlB: string;
+  titleA: string;
+  titleB: string;
+  videoAId: string;
+  videoBId: string;
+  savedAt: string;
+}
+
+const RECENT_PAIRS_KEY = "creatorjoy_recent_pairs";
+const MAX_RECENT_PAIRS = 5;
 
 export default function Home() {
   const [urlA, setUrlA] = useState("");
@@ -27,21 +51,94 @@ export default function Home() {
   const [streamEnabled, setStreamEnabled] = useState(true);
   const [ingestError, setIngestError] = useState<string | null>(null);
   const [threadId, setThreadId] = useState(() => crypto.randomUUID());
+  const [recentPairs, setRecentPairs] = useState<RecentPair[]>([]);
 
   const closeStreamRef = useRef<(() => void) | null>(null);
 
-  const handleIngest = async () => {
-    if (!urlA.trim() || !urlB.trim()) return;
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(RECENT_PAIRS_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        setRecentPairs(parsed.slice(0, MAX_RECENT_PAIRS));
+      }
+    } catch {
+      // Ignore malformed localStorage entries
+    }
+  }, []);
+
+  const saveRecentPair = (pair: RecentPair) => {
+    setRecentPairs((prev) => {
+      const filtered = prev.filter(
+        (p) => !(p.videoAId === pair.videoAId && p.videoBId === pair.videoBId)
+      );
+      const next = [pair, ...filtered].slice(0, MAX_RECENT_PAIRS);
+      try {
+        window.localStorage.setItem(RECENT_PAIRS_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+  };
+
+  const handleIngest = async (overrideUrlA?: string, overrideUrlB?: string) => {
+    const targetA = (overrideUrlA ?? urlA).trim();
+    const targetB = (overrideUrlB ?? urlB).trim();
+    if (!targetA || !targetB) return;
+
+    if (overrideUrlA !== undefined) setUrlA(targetA);
+    if (overrideUrlB !== undefined) setUrlB(targetB);
+
+    closeStreamRef.current?.();
     setIngesting(true);
     setIngestError(null);
     setVideoA(null);
     setVideoB(null);
     setMessages([]);
-    setThreadId(crypto.randomUUID());
+    setChatLoading(false);
+
     try {
-      const res = await ingestVideos(urlA, urlB);
+      const res = await ingestVideos(targetA, targetB);
       setVideoA(res.video_a);
       setVideoB(res.video_b);
+
+      const pairThreadId = getThreadIdForPair(
+        res.video_a.video_id,
+        res.video_b.video_id
+      );
+      setThreadId(pairThreadId);
+
+      saveRecentPair({
+        urlA: targetA,
+        urlB: targetB,
+        titleA: res.video_a.title,
+        titleB: res.video_b.title,
+        videoAId: res.video_a.video_id,
+        videoBId: res.video_b.video_id,
+        savedAt: new Date().toISOString(),
+      });
+
+      try {
+        const history = await fetchThreadHistory(pairThreadId);
+        if (history.messages.length > 0) {
+          setMessages(
+            history.messages.map((m) => ({
+              role: m.role,
+              content: m.content,
+              citations: m.citations,
+              timestamp: new Date(m.created_at).toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+              }),
+              isStreaming: false,
+            }))
+          );
+        }
+      } catch {
+        // Non-fatal if history restore fails
+      }
     } catch (e) {
       setIngestError(
         e instanceof ApiError
@@ -205,7 +302,11 @@ export default function Home() {
     closeStreamRef.current?.();
     setMessages([]);
     setChatLoading(false);
-    setThreadId(crypto.randomUUID());
+    if (videoA && videoB) {
+      setThreadId(resetThreadIdForPair(videoA.video_id, videoB.video_id));
+    } else {
+      setThreadId(crypto.randomUUID());
+    }
   };
 
   const handleNewAnalysis = () => {
@@ -246,7 +347,12 @@ export default function Home() {
       <div className="min-h-screen bg-[#F5F5F7] dark:bg-[#0a0a0f] text-gray-900 dark:text-[#F9FAFB] flex flex-col transition-colors duration-200">
         <Navbar
           onNewAnalysis={handleNewAnalysis}
-          onExport={() => alert("Report exported successfully!")}
+          exportDisabled={!hasVideos}
+          onExport={() => {
+            if (videoA && videoB) {
+              downloadMarkdownReport({ videoA, videoB, messages });
+            }
+          }}
         />
 
         <main className="flex-1 flex flex-col md:flex-row gap-0 overflow-hidden">
@@ -269,7 +375,7 @@ export default function Home() {
                 label="A"
                 value={urlA}
                 onChange={setUrlA}
-                onSubmit={handleIngest}
+                onSubmit={() => void handleIngest()}
                 loading={ingesting}
                 video={mapVideoMetadata(videoA)}
               />
@@ -278,7 +384,7 @@ export default function Home() {
                 label="B"
                 value={urlB}
                 onChange={setUrlB}
-                onSubmit={handleIngest}
+                onSubmit={() => void handleIngest()}
                 loading={ingesting}
                 video={mapVideoMetadata(videoB)}
               />
@@ -299,13 +405,49 @@ export default function Home() {
                   }}
                 />
               )}
+
+              {recentPairs.length > 0 && !ingesting && (
+                <div className="pt-2 space-y-2">
+                  <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-gray-500 dark:text-[#6B7280] font-mono">
+                    <History className="w-3 h-3" />
+                    <span>Recent Comparisons</span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {recentPairs.map((pair) => {
+                      const isActive =
+                        videoA?.video_id === pair.videoAId &&
+                        videoB?.video_id === pair.videoBId;
+                      return (
+                        <button
+                          key={`${pair.videoAId}-${pair.videoBId}`}
+                          type="button"
+                          onClick={() => void handleIngest(pair.urlA, pair.urlB)}
+                          title={`${pair.titleA} vs ${pair.titleB}`}
+                          className={`w-full text-left rounded-xl border px-3 py-2 transition-colors duration-150 cursor-pointer focus-visible:ring-2 focus-visible:ring-[#7C3AED]/50 focus-visible:outline-none ${
+                            isActive
+                              ? "border-purple-400/60 dark:border-purple-500/40 bg-purple-50/70 dark:bg-purple-500/10"
+                              : "border-gray-200 dark:border-white/8 bg-white/60 dark:bg-white/[0.02] hover:bg-white dark:hover:bg-white/[0.05]"
+                          }`}
+                        >
+                          <div className="text-xs font-medium text-gray-900 dark:text-white/90 truncate">
+                            {pair.titleA}
+                          </div>
+                          <div className="text-[11px] text-gray-500 dark:text-white/50 truncate">
+                            vs {pair.titleB}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="pt-6">
               <AnalyzeButton
                 disabled={!urlA.trim() || !urlB.trim()}
                 loading={ingesting}
-                onClick={handleIngest}
+                onClick={() => void handleIngest()}
               />
             </div>
           </aside>
@@ -313,7 +455,12 @@ export default function Home() {
           <section className="flex-1 flex flex-col p-5 bg-white dark:bg-[#0A0A0F] h-auto md:h-[calc(100vh-3.5rem)] transition-colors duration-200">
             {!hasVideos ? (
               <div className="flex-1 flex flex-col items-center justify-center border border-gray-200 dark:border-white/5 border-dashed rounded-xl p-8 bg-white dark:bg-[#12121c]/30">
-                <EmptyState />
+                <EmptyState
+                  onSelectSample={(sampleA, sampleB) =>
+                    void handleIngest(sampleA, sampleB)
+                  }
+                  loading={ingesting}
+                />
               </div>
             ) : (
               <ChatPanel
