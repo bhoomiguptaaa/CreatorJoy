@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { History } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
-import { VideoInputCard } from "@/components/VideoInputCard";
+import { VideoInputCard, type SeekRequest } from "@/components/VideoInputCard";
 import { AnalyzeButton } from "@/components/AnalyzeButton";
 import { MetricsTable } from "@/components/MetricsTable";
 import { ChatPanel, type PanelMessage } from "@/components/ChatPanel";
@@ -52,8 +52,24 @@ export default function Home() {
   const [ingestError, setIngestError] = useState<string | null>(null);
   const [threadId, setThreadId] = useState(() => crypto.randomUUID());
   const [recentPairs, setRecentPairs] = useState<RecentPair[]>([]);
+  const [inlinePlayer, setInlinePlayer] = useState<{ A: boolean; B: boolean }>({
+    A: false,
+    B: false,
+  });
+  const [inlineStart, setInlineStart] = useState<{ A: number; B: number }>({
+    A: 0,
+    B: 0,
+  });
+  const [seekState, setSeekState] = useState<{
+    A: SeekRequest | null;
+    B: SeekRequest | null;
+  }>({
+    A: null,
+    B: null,
+  });
 
   const closeStreamRef = useRef<(() => void) | null>(null);
+  const seekNonceRef = useRef(0);
 
   useEffect(() => {
     try {
@@ -83,6 +99,12 @@ export default function Home() {
     });
   };
 
+  const resetPlayerState = () => {
+    setInlinePlayer({ A: false, B: false });
+    setInlineStart({ A: 0, B: 0 });
+    setSeekState({ A: null, B: null });
+  };
+
   const handleIngest = async (overrideUrlA?: string, overrideUrlB?: string) => {
     const targetA = (overrideUrlA ?? urlA).trim();
     const targetB = (overrideUrlB ?? urlB).trim();
@@ -92,6 +114,7 @@ export default function Home() {
     if (overrideUrlB !== undefined) setUrlB(targetB);
 
     closeStreamRef.current?.();
+    resetPlayerState();
     setIngesting(true);
     setIngestError(null);
     setVideoA(null);
@@ -272,36 +295,38 @@ export default function Home() {
     const targetVideo = videoLabel === "A" ? videoA : videoB;
     if (!targetVideo) return;
 
-    let handled = false;
-    const iframes = document.querySelectorAll("iframe");
-    iframes.forEach((iframe) => {
-      if (iframe.src.includes(targetVideo.video_id)) {
-        iframe.contentWindow?.postMessage(
-          JSON.stringify({ event: "command", func: "seekTo", args: [seconds, true] }),
-          "*"
-        );
-        iframe.contentWindow?.postMessage(
-          JSON.stringify({ event: "command", func: "playVideo", args: [] }),
-          "*"
-        );
-        handled = true;
-      }
-    });
+    const cleanSeconds = Math.max(0, Math.floor(seconds));
+    const req: SeekRequest = {
+      seconds: cleanSeconds,
+      nonce: ++seekNonceRef.current,
+    };
 
-    if (!handled) {
-      const ts = Math.max(0, Math.floor(seconds));
-      window.open(
-        `https://www.youtube.com/watch?v=${targetVideo.video_id}&t=${ts}s`,
-        "_blank",
-        "noopener,noreferrer"
-      );
+    if (!inlinePlayer[videoLabel]) {
+      setInlineStart((prev) => ({ ...prev, [videoLabel]: cleanSeconds }));
+      setInlinePlayer((prev) => ({ ...prev, [videoLabel]: true }));
     }
+    setSeekState((prev) => ({ ...prev, [videoLabel]: req }));
+  };
+
+  const handleToggleInlinePlayer = (videoLabel: "A" | "B") => {
+    setInlinePlayer((prev) => {
+      const nextActive = !prev[videoLabel];
+      if (nextActive) {
+        const existingSeconds = Math.max(
+          0,
+          Math.floor(seekState[videoLabel]?.seconds ?? 0)
+        );
+        setInlineStart((s) => ({ ...s, [videoLabel]: existingSeconds }));
+      }
+      return { ...prev, [videoLabel]: nextActive };
+    });
   };
 
   const handleClear = () => {
     closeStreamRef.current?.();
     setMessages([]);
     setChatLoading(false);
+    setSeekState({ A: null, B: null });
     if (videoA && videoB) {
       setThreadId(resetThreadIdForPair(videoA.video_id, videoB.video_id));
     } else {
@@ -311,6 +336,7 @@ export default function Home() {
 
   const handleNewAnalysis = () => {
     closeStreamRef.current?.();
+    resetPlayerState();
     setVideoA(null);
     setVideoB(null);
     setUrlA("");
@@ -321,14 +347,27 @@ export default function Home() {
     setThreadId(crypto.randomUUID());
   };
 
+  const { citationsA, citationsB } = useMemo(() => {
+    const latestWithCitations = [...messages]
+      .reverse()
+      .find((m) => m.role === "assistant" && (m.citations?.length ?? 0) > 0);
+    const list = latestWithCitations?.citations ?? [];
+    return {
+      citationsA: list.filter((c) => c.video_label === "A"),
+      citationsB: list.filter((c) => c.video_label === "B"),
+    };
+  }, [messages]);
+
   const mapVideoMetadata = (v: VideoData | null) => {
     if (!v) return undefined;
     return {
+      videoId: v.video_id,
       title: v.title,
       channel: v.channel_name,
       verified: (v.follower_count ?? 0) > 100000,
       date: v.upload_date ?? "",
       duration: formatDuration(v.duration_seconds),
+      durationSeconds: v.duration_seconds,
       thumbnail: v.thumbnail_url ?? "",
       views: v.view_count,
       likes: v.like_count,
@@ -377,6 +416,13 @@ export default function Home() {
                 onChange={setUrlA}
                 onSubmit={() => void handleIngest()}
                 loading={ingesting}
+                videoId={videoA?.video_id}
+                activeSeek={seekState.A}
+                isPlayingInline={inlinePlayer.A}
+                initialStartSeconds={inlineStart.A}
+                onToggleInlinePlayer={() => handleToggleInlinePlayer("A")}
+                citations={citationsA}
+                onSeek={(seconds) => handleCitationClick("A", seconds)}
                 video={mapVideoMetadata(videoA)}
               />
 
@@ -386,6 +432,13 @@ export default function Home() {
                 onChange={setUrlB}
                 onSubmit={() => void handleIngest()}
                 loading={ingesting}
+                videoId={videoB?.video_id}
+                activeSeek={seekState.B}
+                isPlayingInline={inlinePlayer.B}
+                initialStartSeconds={inlineStart.B}
+                onToggleInlinePlayer={() => handleToggleInlinePlayer("B")}
+                citations={citationsB}
+                onSeek={(seconds) => handleCitationClick("B", seconds)}
                 video={mapVideoMetadata(videoB)}
               />
 

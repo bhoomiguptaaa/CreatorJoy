@@ -1,16 +1,26 @@
 "use client";
 
-import React from "react";
-import { 
-  BadgeCheck, 
-  Eye, 
-  ThumbsUp, 
-  MessageSquare, 
-  Users, 
-  Youtube, 
-  Instagram 
+import React, { useEffect, useRef } from "react";
+import {
+  BadgeCheck,
+  Eye,
+  ThumbsUp,
+  MessageSquare,
+  Users,
+  Youtube,
+  Instagram,
+  Play,
+  ExternalLink,
+  X,
 } from "lucide-react";
 import { formatNumber, formatDate, formatRate } from "@/lib/format";
+import { ChunkTimeline } from "@/components/ChunkTimeline";
+import type { Citation } from "@/lib/types";
+
+export interface SeekRequest {
+  seconds: number;
+  nonce: number;
+}
 
 interface VideoInputCardProps {
   label: "A" | "B";
@@ -18,12 +28,21 @@ interface VideoInputCardProps {
   onChange: (url: string) => void;
   onSubmit: () => void;
   loading?: boolean;
+  videoId?: string;
+  activeSeek?: SeekRequest | null;
+  isPlayingInline?: boolean;
+  initialStartSeconds?: number;
+  onToggleInlinePlayer?: () => void;
+  citations?: Citation[];
+  onSeek?: (seconds: number) => void;
   video?: {
+    videoId?: string;
     title: string;
     channel: string;
     verified: boolean;
     date: string;
     duration: string;
+    durationSeconds?: number | null;
     thumbnail: string;
     views: number;
     likes: number;
@@ -39,9 +58,48 @@ export function VideoInputCard({
   onChange,
   onSubmit,
   loading = false,
+  videoId,
+  activeSeek = null,
+  isPlayingInline = false,
+  initialStartSeconds = 0,
+  onToggleInlinePlayer,
+  citations = [],
+  onSeek,
   video,
 }: VideoInputCardProps) {
   const isA = label === "A";
+  const resolvedVideoId = videoId ?? video?.videoId;
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const lastHandledNonceRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!isPlayingInline) {
+      lastHandledNonceRef.current = null;
+      return;
+    }
+    if (!activeSeek || lastHandledNonceRef.current === activeSeek.nonce) return;
+
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+
+    lastHandledNonceRef.current = activeSeek.nonce;
+    win.postMessage(
+      JSON.stringify({
+        event: "command",
+        func: "seekTo",
+        args: [activeSeek.seconds, true],
+      }),
+      "*"
+    );
+    win.postMessage(
+      JSON.stringify({
+        event: "command",
+        func: "playVideo",
+        args: [],
+      }),
+      "*"
+    );
+  }, [activeSeek, isPlayingInline]);
 
   // Loading state
   if (loading) {
@@ -76,19 +134,74 @@ export function VideoInputCard({
 
   // Loaded state
   if (video) {
+    const fallbackSeconds = Math.max(0, Math.floor(activeSeek?.seconds ?? 0));
+    const youtubeWatchUrl = resolvedVideoId
+      ? `https://www.youtube.com/watch?v=${resolvedVideoId}${fallbackSeconds > 0 ? `&t=${fallbackSeconds}s` : ""}`
+      : null;
+
     return (
       <div className="bg-white/4 dark:bg-white/4 border border-white/8 dark:border-white/8 rounded-2xl overflow-hidden shadow-sm dark:shadow-none transition-all duration-200">
-        {/* Thumbnail fills card top */}
+        {/* Media Top: Inline YouTube Player or Static Thumbnail */}
         <div className="relative aspect-video w-full overflow-hidden bg-[#000]">
-          <img
-            src={video.thumbnail}
-            alt={video.title}
-            className="w-full h-full object-cover"
-          />
-          <span className="absolute bottom-2 right-2 bg-black/85 text-white text-[10px] font-mono px-1.5 py-0.5 rounded select-none">
-            {video.duration}
-          </span>
+          {isPlayingInline && resolvedVideoId ? (
+            <iframe
+              ref={iframeRef}
+              src={`https://www.youtube.com/embed/${resolvedVideoId}?enablejsapi=1&playsinline=1&rel=0&autoplay=1&start=${Math.max(0, Math.floor(initialStartSeconds))}`}
+              title={`YouTube player for ${video.title}`}
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allowFullScreen
+              className="w-full h-full border-0"
+            />
+          ) : (
+            <>
+              <img
+                src={video.thumbnail}
+                alt={video.title}
+                className="w-full h-full object-cover"
+              />
+              {resolvedVideoId && onToggleInlinePlayer && (
+                <button
+                  type="button"
+                  onClick={onToggleInlinePlayer}
+                  className="absolute bottom-2 left-2 inline-flex items-center gap-1.5 bg-black/80 hover:bg-[#7C3AED] text-white text-[11px] font-medium px-2.5 py-1 rounded-full transition-colors cursor-pointer backdrop-blur-sm"
+                >
+                  <Play className="w-3 h-3 fill-current" />
+                  <span>Play inline</span>
+                </button>
+              )}
+              <span className="absolute bottom-2 right-2 bg-black/85 text-white text-[10px] font-mono px-1.5 py-0.5 rounded select-none">
+                {video.duration}
+              </span>
+            </>
+          )}
         </div>
+
+        {/* Inline player action strip (provides YouTube fallback if embedding is disabled) */}
+        {isPlayingInline && resolvedVideoId && (
+          <div className="flex items-center justify-between px-3 py-1.5 bg-gray-100/90 dark:bg-white/[0.04] border-b border-gray-200/70 dark:border-white/5 text-[11px]">
+            {youtubeWatchUrl && (
+              <a
+                href={youtubeWatchUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-mono text-gray-600 dark:text-white/60 hover:text-purple-600 dark:hover:text-purple-300 transition-colors"
+              >
+                <ExternalLink className="w-3 h-3" />
+                <span>Open on YouTube</span>
+              </a>
+            )}
+            {onToggleInlinePlayer && (
+              <button
+                type="button"
+                onClick={onToggleInlinePlayer}
+                className="inline-flex items-center gap-1 font-mono text-gray-500 dark:text-white/50 hover:text-gray-900 dark:hover:text-white cursor-pointer transition-colors"
+              >
+                <X className="w-3 h-3" />
+                <span>Close player</span>
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Info & Stats Section */}
         <div className="p-4 space-y-3">
@@ -147,6 +260,15 @@ export function VideoInputCard({
               {formatRate(video.engagementRate)}
             </div>
           </div>
+
+          {/* Visual Chunk & Citation Timeline */}
+          <ChunkTimeline
+            label={label}
+            durationSeconds={video.durationSeconds}
+            citations={citations}
+            activeSeconds={activeSeek?.seconds ?? null}
+            onSeek={onSeek}
+          />
         </div>
       </div>
     );
