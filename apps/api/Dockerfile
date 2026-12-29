@@ -38,7 +38,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Tell fastembed where the pre-downloaded model lives (must match builder path)
-ENV FASTEMBED_CACHE_PATH=/root/.cache/fastembed-models
+ENV FASTEMBED_CACHE_PATH=/root/.cache/fastembed-models \
+    MALLOC_ARENA_MAX=2 \
+    OMP_NUM_THREADS=1 \
+    OPENBLAS_NUM_THREADS=1 \
+    TOKENIZERS_PARALLELISM=false
 
 WORKDIR /app
 

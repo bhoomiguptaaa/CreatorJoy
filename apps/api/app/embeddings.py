@@ -2,16 +2,15 @@
 
 fastembed uses ONNX Runtime instead of PyTorch, producing identical 384-dim
 BGE vectors at ~80 MB RAM vs ~450 MB for the torch/sentence-transformers stack.
-This makes it viable on Render's free tier (512 MB total).
-
-The `Embedder` protocol exists so swapping to OpenAI / Cohere / Voyage is a
-30-line change.
+Capping threads=1 and batch_size=8 keeps peak RSS well under Render's 512 MB cap.
 """
 
 from __future__ import annotations
 
+import gc
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import AsyncIterator, Protocol
+from typing import Protocol
 
 from fastapi import FastAPI
 
@@ -27,22 +26,32 @@ class Embedder(Protocol):
 
 
 class BGEEmbedder:
-    """fastembed BGE-small-en-v1.5 embedder — ONNX Runtime, no torch."""
+    """fastembed BGE-small-en-v1.5 embedder — ONNX Runtime, low-RAM config."""
 
     dim: int = 384
 
-    def __init__(self, model_name: str = settings.embedding_model) -> None:
+    def __init__(
+        self,
+        model_name: str = settings.embedding_model,
+        *,
+        threads: int = 1,
+        batch_size: int = 8,
+    ) -> None:
         from fastembed import TextEmbedding
-        # fastembed downloads the ONNX model on first use (~90 MB).
-        # In Docker we pre-download it at build time via a RUN step.
-        self._model = TextEmbedding(model_name=model_name)
+
+        self._batch_size = batch_size
+        self._model = TextEmbedding(model_name=model_name, threads=threads)
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         if not texts:
             return []
-        # fastembed returns a generator of numpy arrays
-        vectors = list(self._model.embed(texts))
-        return [v.tolist() for v in vectors]
+        vectors = [
+            v.tolist()
+            for v in self._model.embed(texts, batch_size=self._batch_size)
+        ]
+        if len(texts) > 1:
+            gc.collect()
+        return vectors
 
     def embed_one(self, text: str) -> list[float]:
         return self.embed([text])[0]
