@@ -16,6 +16,7 @@ import { ErrorBanner } from "@/components/ErrorBanner";
 import { SavedProjects } from "@/components/SavedProjects";
 import { ConnectedChannelCard } from "@/components/ConnectedChannelCard";
 import { ChannelAuditPanel } from "@/components/ChannelAuditPanel";
+import { WatchDigestPanel } from "@/components/WatchDigestPanel";
 import { RetentionPanel } from "@/components/RetentionPanel";
 import { PrepublishPanel } from "@/components/PrepublishPanel";
 import { CommentInsightsPanel } from "@/components/CommentInsightsPanel";
@@ -640,6 +641,8 @@ export default function Home() {
                   }}
                 />
               )}
+
+              {!ingesting && <WatchDigestPanel disabled={ingesting} />}
 
               {!ingesting && <PrepublishPanel disabled={ingesting} />}
 

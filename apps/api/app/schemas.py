@@ -350,3 +350,64 @@ class ChannelAuditOut(BaseModel):
     patterns: list[ChannelAuditPattern]
     missing_data: list[str]
     epistemic_note: str
+
+
+# ─── Competitor & Topic Watch Weekly Digest (F13) ────────────────────────
+
+
+class WatchTargetCreate(BaseModel):
+    kind: Literal["channel", "topic"]
+    target_value: str = Field(..., min_length=1, max_length=200)
+    label: str | None = Field(default=None, max_length=120)
+    cadence: Literal["weekly"] = "weekly"
+
+
+class WatchTargetOut(BaseModel):
+    id: str
+    owner_id: str
+    kind: Literal["channel", "topic"]
+    target_value: str
+    label: str
+    cadence: Literal["weekly"]
+    created_at: datetime
+
+
+class WatchSnapshotItemInput(BaseModel):
+    title: str = Field(..., min_length=1, max_length=300)
+    video_id: str = Field(..., min_length=1, max_length=300)
+    published_at: datetime | None = None
+    metric_note: str = Field(default="", max_length=300)
+
+
+class WatchSnapshotCreateRequest(BaseModel):
+    target_id: str = Field(..., min_length=1, max_length=64)
+    items: list[WatchSnapshotItemInput] = Field(..., min_length=1, max_length=50)
+
+
+class WatchSnapshotOut(BaseModel):
+    id: str
+    target_id: str
+    video_id: str
+    title: str
+    published_at: datetime | None = None
+    metric_note: str
+    fetched_at: datetime
+    expires_at: datetime
+
+
+class WatchDigestGroup(BaseModel):
+    target: WatchTargetOut
+    snapshot_count: int
+    summary: str
+    items: list[WatchSnapshotOut]
+
+
+class WatchDigestOut(BaseModel):
+    generated_at: datetime
+    cadence: Literal["weekly"]
+    retention_days: int
+    target_count: int
+    total_snapshots: int
+    groups: list[WatchDigestGroup]
+    missing_data: list[str]
+    epistemic_note: str

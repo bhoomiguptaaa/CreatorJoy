@@ -26,6 +26,11 @@ import type {
   RetentionCurve,
   RetentionImportInput,
   ThreadHistoryResponse,
+  WatchDigestResult,
+  WatchSnapshot,
+  WatchSnapshotItemInput,
+  WatchTarget,
+  WatchTargetCreateInput,
 } from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "";
@@ -434,6 +439,79 @@ export async function runChannelAudit(
     },
   );
   return jsonOrThrow<ChannelAuditResult>(res);
+}
+
+export async function listWatchTargets(
+  auth?: ProjectAuthOptions,
+  signal?: AbortSignal,
+): Promise<WatchTarget[]> {
+  const res = await fetch(`${API_BASE}/api/watch/targets`, {
+    headers: buildProjectAuthHeaders(auth),
+    signal,
+  });
+  return jsonOrThrow<WatchTarget[]>(res);
+}
+
+export async function createWatchTarget(
+  input: WatchTargetCreateInput,
+  auth?: ProjectAuthOptions,
+  signal?: AbortSignal,
+): Promise<WatchTarget> {
+  const res = await fetch(`${API_BASE}/api/watch/targets`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...buildProjectAuthHeaders(auth),
+    },
+    body: JSON.stringify(input),
+    signal,
+  });
+  return jsonOrThrow<WatchTarget>(res);
+}
+
+export async function deleteWatchTarget(
+  targetId: string,
+  auth?: ProjectAuthOptions,
+  signal?: AbortSignal,
+): Promise<{ deleted: boolean; id: string }> {
+  const res = await fetch(
+    `${API_BASE}/api/watch/targets/${encodeURIComponent(targetId)}`,
+    {
+      method: "DELETE",
+      headers: buildProjectAuthHeaders(auth),
+      signal,
+    },
+  );
+  return jsonOrThrow<{ deleted: boolean; id: string }>(res);
+}
+
+export async function addWatchSnapshots(
+  targetId: string,
+  items: WatchSnapshotItemInput[],
+  auth?: ProjectAuthOptions,
+  signal?: AbortSignal,
+): Promise<WatchSnapshot[]> {
+  const res = await fetch(`${API_BASE}/api/watch/snapshots`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...buildProjectAuthHeaders(auth),
+    },
+    body: JSON.stringify({ target_id: targetId, items }),
+    signal,
+  });
+  return jsonOrThrow<WatchSnapshot[]>(res);
+}
+
+export async function getWatchDigest(
+  auth?: ProjectAuthOptions,
+  signal?: AbortSignal,
+): Promise<WatchDigestResult> {
+  const res = await fetch(`${API_BASE}/api/watch/digest`, {
+    headers: buildProjectAuthHeaders(auth),
+    signal,
+  });
+  return jsonOrThrow<WatchDigestResult>(res);
 }
 
 export { ApiError };

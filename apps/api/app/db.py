@@ -133,6 +133,36 @@ CREATE INDEX IF NOT EXISTS idx_video_comments_expires
     ON video_comments(expires_at);
 """
 
+WATCH_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS watch_targets (
+    id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_id     TEXT NOT NULL,
+    kind         TEXT NOT NULL CHECK (kind IN ('channel', 'topic')),
+    target_value TEXT NOT NULL,
+    label        TEXT NOT NULL,
+    cadence      TEXT NOT NULL DEFAULT 'weekly' CHECK (cadence IN ('weekly')),
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_watch_targets_owner_kind_val
+    ON watch_targets(owner_id, kind, target_value);
+
+CREATE TABLE IF NOT EXISTS watch_snapshots (
+    id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    target_id    UUID NOT NULL REFERENCES watch_targets(id) ON DELETE CASCADE,
+    owner_id     TEXT NOT NULL,
+    title        TEXT NOT NULL,
+    video_id     TEXT NOT NULL,
+    published_at TIMESTAMPTZ,
+    metric_note  TEXT NOT NULL DEFAULT '',
+    fetched_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    expires_at   TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '30 days')
+);
+
+CREATE INDEX IF NOT EXISTS idx_watch_snapshots_owner_target_exp
+    ON watch_snapshots(owner_id, target_id, expires_at);
+"""
+
 
 async def ensure_projects_table(pool: asyncpg.Pool) -> None:
     """Idempotently ensure the projects table and owner index exist."""
@@ -154,6 +184,11 @@ async def ensure_comments_table(pool: asyncpg.Pool) -> None:
     await pool.execute(COMMENTS_SCHEMA_SQL)
 
 
+async def ensure_watch_tables(pool: asyncpg.Pool) -> None:
+    """Idempotently ensure watch_targets and watch_snapshots tables exist."""
+    await pool.execute(WATCH_SCHEMA_SQL)
+
+
 @asynccontextmanager
 async def db_lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Open and close the asyncpg pool around the app lifecycle."""
@@ -168,6 +203,7 @@ async def db_lifespan(app: FastAPI) -> AsyncIterator[None]:
     await ensure_channel_connections_table(pool)
     await ensure_retention_curves_table(pool)
     await ensure_comments_table(pool)
+    await ensure_watch_tables(pool)
     app.state.db_pool = pool
     try:
         yield

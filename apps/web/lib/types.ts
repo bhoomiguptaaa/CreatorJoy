@@ -335,3 +335,58 @@ export interface ChannelAuditResult {
   missing_data: string[];
   epistemic_note: string;
 }
+
+export type WatchTargetKind = "channel" | "topic";
+
+export interface WatchTarget {
+  id: string;
+  owner_id: string;
+  kind: WatchTargetKind;
+  target_value: string;
+  label: string;
+  cadence: "weekly";
+  created_at: string;
+}
+
+export interface WatchTargetCreateInput {
+  kind: WatchTargetKind;
+  target_value: string;
+  label?: string | null;
+  cadence?: "weekly";
+}
+
+export interface WatchSnapshot {
+  id: string;
+  target_id: string;
+  video_id: string;
+  title: string;
+  published_at?: string | null;
+  metric_note: string;
+  fetched_at: string;
+  expires_at: string;
+}
+
+export interface WatchSnapshotItemInput {
+  title: string;
+  video_id: string;
+  published_at?: string | null;
+  metric_note?: string;
+}
+
+export interface WatchDigestGroup {
+  target: WatchTarget;
+  snapshot_count: number;
+  summary: string;
+  items: WatchSnapshot[];
+}
+
+export interface WatchDigestResult {
+  generated_at: string;
+  cadence: "weekly";
+  retention_days: number;
+  target_count: number;
+  total_snapshots: number;
+  groups: WatchDigestGroup[];
+  missing_data: string[];
+  epistemic_note: string;
+}
