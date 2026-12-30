@@ -28,15 +28,15 @@ logger = logging.getLogger(__name__)
 
 # Matches [A:0:32], [B:12:05], or [A:1:02:15]
 _CITATION_RE = re.compile(r"\[([AB]):(\d+):(\d{2})(?::(\d{2}))?\]")
-_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\[•\-])")
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?।॥])\s+(?=[\u0900-\u097FA-Z0-9\[•\-])")
 _BULLET_PREFIX_RE = re.compile(r"^(?:[-*•]+|\d+[.)])\s+")
 _FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 _RANGE_WINDOW_RE = re.compile(
-    r"\b(\d+)\s*(?:-|–|to)\s*(\d+)\s*(seconds?|secs?|s|minutes?|mins?|m)\b",
+    r"\b(\d+)\s*(?:-|–|to)\s*(\d+)\s*(seconds?|secs?|s|minutes?|mins?|m|सेकंड|मिनट)(?=\s|$|[?.!,।॥])",
     re.IGNORECASE,
 )
 _PREFIX_WINDOW_RE = re.compile(
-    r"\b(?:first|opening|initial|top)\s+(\d+)\s*(seconds?|secs?|s|minutes?|mins?|m)\b",
+    r"(?:first|opening|initial|top|pehle|pahle|shuruati|पहले|शुरुआती)\s+(\d+)\s*(seconds?|secs?|s|minutes?|mins?|m|सेकंड|मिनट)(?=\s|$|[?.!,।॥])",
     re.IGNORECASE,
 )
 _STATS_ONLY_RE = re.compile(
@@ -44,7 +44,7 @@ _STATS_ONLY_RE = re.compile(
     re.IGNORECASE,
 )
 _MISSING_DATA_RE = re.compile(
-    r"\b(missing\s+data|not\s+available|unavailable|cannot\s+determine|ctr|retention\s+curves?|audience\s+demographics|traffic\s+sources)\b",
+    r"(missing\s+data|not\s+available|unavailable|cannot\s+determine|ctr|retention\s+curves?|audience\s+demographics|traffic\s+sources|अनुपलब्ध|डेटा\s+उपलब्ध\s+नहीं)",
     re.IGNORECASE,
 )
 _PLACEHOLDER_PREFIXES = ("gsk_test", "gsk_eval", "gsk_ci", "gsk_xxx")
@@ -143,7 +143,10 @@ def parse_citations(text: str) -> list[ParsedCitation]:
 
 
 def _unit_multiplier(unit: str) -> int:
-    return 60 if unit.lower().startswith("m") else 1
+    lowered = unit.lower()
+    if lowered.startswith("m") or "मिनट" in lowered:
+        return 60
+    return 1
 
 
 def extract_time_window_seconds(question: str) -> tuple[int, int] | None:
@@ -208,6 +211,9 @@ def count_uncited_claims(
                     "observed evidence",
                     "hypotheses",
                     "missing data",
+                    "देखा गया सबूत",
+                    "परिकल्पना",
+                    "अनुपलब्ध डेटा",
                     "in summary",
                     "overall",
                     "to summarize",
@@ -327,7 +333,7 @@ def extract_cited_claims(answer: str) -> list[tuple[str, list[ParsedCitation]]]:
             cits = parse_citations(cleaned)
             if not cits:
                 continue
-            text_without_tags = _CITATION_RE.sub("", cleaned).strip(" .,:;-—")
+            text_without_tags = _CITATION_RE.sub("", cleaned).strip(" .,:;-—।॥")
             if len(text_without_tags) < 12:
                 continue
             extracted.append((cleaned, cits))

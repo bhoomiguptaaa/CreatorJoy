@@ -34,7 +34,10 @@ _HOOK_PATTERNS: list[re.Pattern[str]] = [
     re.compile(r"\bintro(s|duction)?\b", re.IGNORECASE),
     re.compile(r"\bopening\b", re.IGNORECASE),
     re.compile(r"\bfirst\s+\d+\s+(seconds?|secs?|s)\b", re.IGNORECASE),
+    re.compile(r"\b(pehle|pahle|shuruati)\s+\d+\s+(seconds?|secs?|s)\b", re.IGNORECASE),
+    re.compile(r"\bshuruat\b", re.IGNORECASE),
     re.compile(r"\bstart\s+of\b", re.IGNORECASE),
+    re.compile(r"(हुक|शुरुआत|शुरुआती|ओपनिंग)"),
 ]
 
 # Causal / qualitative comparisons take precedence over pure stat lookups
@@ -45,33 +48,37 @@ _CAUSAL_COMPARISON_PATTERNS: list[re.Pattern[str]] = [
     re.compile(r"\b(suggest|improvement|improve)\b.*\b(based on|from|like|video)\b", re.IGNORECASE),
     re.compile(r"\bdifference\s+between\b", re.IGNORECASE),
     re.compile(r"\bwhich\s+(video|one)\s+(is|was|has|had|performed)\s+(better|worse|more)\b", re.IGNORECASE),
-    re.compile(r"\b(compare|vs\.?|versus)\b", re.IGNORECASE),
+    re.compile(r"\b(compare|vs\.?|versus|tulna|fark)\b", re.IGNORECASE),
+    re.compile(r"\b(dono|donon)\b.*\b(behtar|achha|accha|zyada|jyada|kyun|fark)\b", re.IGNORECASE),
+    re.compile(r"(तुलना|फर्क|बेहतर|क्यों\s+ज्यादा)"),
 ]
 
 _STATS_PATTERNS: list[re.Pattern[str]] = [
     re.compile(r"\bengagement\s+rate\b", re.IGNORECASE),
     re.compile(r"\b(view|like|comment|subscriber|follower)s?\b", re.IGNORECASE),
     re.compile(r"\bhow\s+many\b", re.IGNORECASE),
+    re.compile(r"\bkitne\b", re.IGNORECASE),
     re.compile(r"\bwho('?s| is)\s+the\s+creator\b", re.IGNORECASE),
     re.compile(r"\bupload(ed)?\s+(date|on)\b", re.IGNORECASE),
     re.compile(r"\bhow\s+long\b.*\b(video|duration)\b", re.IGNORECASE),
+    re.compile(r"(व्यूज|लाइक्स|कमेंट्स|सब्सक्राइबर|एंगेजमेंट\s+रेट|कितने)"),
 ]
 
 # Pure metric comparisons like "compare the engagement rate of both videos"
 # can be answered strictly from structured stats without chunk retrieval.
 _PURE_STAT_COMPARE_RE = re.compile(
-    r"\b(engagement\s+rate|view\s+count|views?|likes?|comments?|subscribers?|followers?|duration|upload\s+date)\b",
+    r"(\b(engagement\s+rate|view\s+count|views?|likes?|comments?|subscribers?|followers?|duration|upload\s+date)\b|व्यूज|लाइक्स|कमेंट्स|सब्सक्राइबर|एंगेजमेंट\s+रेट)",
     re.IGNORECASE,
 )
 _CAUSAL_OR_CONTENT_RE = re.compile(
-    r"\b(why|because|reason|explain|script|pacing|content|story|topic|say|said|talk|mention|improve|suggest)\b",
+    r"(\b(why|because|reason|explain|script|pacing|content|story|topic|say|said|talk|mention|improve|suggest|kyun|wajah|kaha|bola|samjhao|sudhar)\b|क्यों|वजह|कहा|बोला|समझाओ|सुधार|स्क्रिप्ट)",
     re.IGNORECASE,
 )
 
 # ─── Target-video detection (for single_video scoping) ────────────────────
 
-_VIDEO_A_RE = re.compile(r"\b(video\s*a|first\s+video|creator\s*a)\b", re.IGNORECASE)
-_VIDEO_B_RE = re.compile(r"\b(video\s*b|second\s+video|creator\s*b)\b", re.IGNORECASE)
+_VIDEO_A_RE = re.compile(r"(\b(video\s*a|first\s+video|creator\s*a|pehla\s+video|pahla\s+video)\b|वीडियो\s*A|पहला\s+वीडियो)", re.IGNORECASE)
+_VIDEO_B_RE = re.compile(r"(\b(video\s*b|second\s+video|creator\s*b|doosra\s+video|dusra\s+video)\b|वीडियो\s*B|दूसरा\s+वीडियो)", re.IGNORECASE)
 
 
 def detect_target_video(question: str) -> TargetVideo | None:

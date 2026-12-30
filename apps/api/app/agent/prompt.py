@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from typing import Literal
 
+from app.agent.language import LanguageMode, detect_language_mode
 from app.agent.state import ChunkRow, Message, VideoMeta
 
 
@@ -43,6 +44,7 @@ You are looking at TWO YouTube videos labeled A and B.
 5. Hook & time-window rules: if asked about hooks without a specific window, focus on the first 5–15 seconds of each video. When the user specifies a time window (e.g., "first 5 seconds" or "first 30 seconds"), analyze ONLY transcript evidence inside that requested window and state clearly if coverage for part of the window is unavailable.
 6. If the user asks about something not in the available context, say so honestly rather than guessing.
 7. Maintain context from prior messages in the conversation.
+8. Multilingual & citation format rule: always keep inline timestamp citations strictly in ASCII format [A:M:SS] or [B:M:SS] (never translate A/B labels or use non-ASCII digits inside brackets), even when responding in Hindi or Hinglish.{language_instruction}
 """
 
 
@@ -89,16 +91,35 @@ def _chunks_block(chunks: list[ChunkRow]) -> str:
     return "\n".join(lines).strip()
 
 
+def _language_instruction(mode: LanguageMode) -> str:
+    if mode == "hindi_devanagari":
+        return (
+            "\n9. Language rule (Hindi / Devanagari): respond naturally in Hindi (Devanagari script), "
+            "keeping **Observed Evidence** (देखा गया सबूत), **Hypotheses** (परिकल्पना), and **Missing Data** (अनुपलब्ध डेटा) "
+            "clearly separated and preserving exact [A:M:SS] / [B:M:SS] ASCII citation tags."
+        )
+    if mode == "hinglish":
+        return (
+            "\n9. Language rule (Hinglish): respond in clear Romanized Hinglish matching the user's register, "
+            "keeping **Observed Evidence**, **Hypotheses**, and **Missing Data** clearly separated "
+            "and preserving exact [A:M:SS] / [B:M:SS] ASCII citation tags."
+        )
+    return ""
+
+
 def build_system_prompt(
     *,
     video_a_meta: VideoMeta,
     video_b_meta: VideoMeta,
     chunks: list[ChunkRow],
+    question: str | None = None,
 ) -> str:
+    lang_mode = detect_language_mode(question or "")
     return _SYSTEM_TEMPLATE.format(
         video_a_stats=_stats_block(video_a_meta),
         video_b_stats=_stats_block(video_b_meta),
         chunks_block=_chunks_block(chunks),
+        language_instruction=_language_instruction(lang_mode),
     )
 
 

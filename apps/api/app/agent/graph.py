@@ -80,6 +80,7 @@ async def _assemble_node(state: ChatState) -> dict:
         video_a_meta=state["video_a_meta"],
         video_b_meta=state["video_b_meta"],
         chunks=state.get("chunks", []),
+        question=state.get("question"),
     )
     user_messages = build_messages(
         system_prompt=system_prompt,
