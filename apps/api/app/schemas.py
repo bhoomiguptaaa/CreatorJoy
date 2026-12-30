@@ -231,3 +231,31 @@ class RetentionCurveOut(BaseModel):
     drop_offs: list[RetentionDropOff]
     created_at: datetime
     updated_at: datetime
+
+
+# ─── Pre-Publish Checker (F10) ────────────────────────────────────────────
+
+
+class PrepublishCheckRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=300)
+    script: str = Field(..., min_length=1, max_length=30000)
+    channel_id: str | None = Field(default=None, max_length=128)
+    video_ids: list[str] | None = Field(default=None, max_length=25)
+    goal: Literal["retention", "hook", "clarity"] = "retention"
+
+
+class MatchedPriorVideo(BaseModel):
+    video_id: str
+    title: str
+    reason: str
+    citation_tag: str | None = None
+
+
+class PrepublishCheckOut(BaseModel):
+    goal: Literal["retention", "hook", "clarity"]
+    title_notes: list[str]
+    hook_feedback: list[str]
+    matched_prior_videos: list[MatchedPriorVideo]
+    risk_flags: list[str]
+    missing_data: list[str]
+    epistemic_note: str

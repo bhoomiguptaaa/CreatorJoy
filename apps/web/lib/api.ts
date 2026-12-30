@@ -15,6 +15,8 @@ import type {
   ChannelConnection,
   ChannelSyncResponse,
   IngestResponse,
+  PrepublishCheckInput,
+  PrepublishCheckResult,
   ProjectCreateInput,
   ProjectItem,
   RetentionCurve,
@@ -343,6 +345,23 @@ export async function deleteRetentionCurve(
     },
   );
   return jsonOrThrow<{ deleted: boolean; video_id: string }>(res);
+}
+
+export async function runPrepublishCheck(
+  input: PrepublishCheckInput,
+  auth?: ProjectAuthOptions,
+  signal?: AbortSignal,
+): Promise<PrepublishCheckResult> {
+  const res = await fetch(`${API_BASE}/api/prepublish/check`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...buildProjectAuthHeaders(auth),
+    },
+    body: JSON.stringify(input),
+    signal,
+  });
+  return jsonOrThrow<PrepublishCheckResult>(res);
 }
 
 export { ApiError };

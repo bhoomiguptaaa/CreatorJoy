@@ -223,3 +223,30 @@ export interface RetentionImportInput {
   drop_threshold_pct?: number;
   max_dropoffs?: number;
 }
+
+export type PrepublishGoal = "retention" | "hook" | "clarity";
+
+export interface PrepublishCheckInput {
+  title: string;
+  script: string;
+  channel_id?: string | null;
+  video_ids?: string[] | null;
+  goal?: PrepublishGoal;
+}
+
+export interface MatchedPriorVideo {
+  video_id: string;
+  title: string;
+  reason: string;
+  citation_tag?: string | null;
+}
+
+export interface PrepublishCheckResult {
+  goal: PrepublishGoal;
+  title_notes: string[];
+  hook_feedback: string[];
+  matched_prior_videos: MatchedPriorVideo[];
+  risk_flags: string[];
+  missing_data: string[];
+  epistemic_note: string;
+}

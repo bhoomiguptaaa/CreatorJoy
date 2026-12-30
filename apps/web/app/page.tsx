@@ -16,6 +16,7 @@ import { ErrorBanner } from "@/components/ErrorBanner";
 import { SavedProjects } from "@/components/SavedProjects";
 import { ConnectedChannelCard } from "@/components/ConnectedChannelCard";
 import { RetentionPanel } from "@/components/RetentionPanel";
+import { PrepublishPanel } from "@/components/PrepublishPanel";
 import {
   ApiError,
   buildChatUrl,
@@ -608,6 +609,8 @@ export default function Home() {
               )}
 
               {!ingesting && <ConnectedChannelCard disabled={ingesting} />}
+
+              {!ingesting && <PrepublishPanel disabled={ingesting} />}
 
               {recentPairs.length > 0 && !ingesting && (
                 <div className="pt-2 space-y-2">

@@ -28,6 +28,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             channels,
             chat,
             ingest,
+            prepublish,
             projects,
             retention,
             threads,
@@ -41,6 +42,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.include_router(projects.router, prefix="/api", tags=["projects"])
         app.include_router(channels.router, prefix="/api", tags=["channels"])
         app.include_router(retention.router, prefix="/api", tags=["retention"])
+        app.include_router(prepublish.router, prefix="/api", tags=["prepublish"])
 
         yield
 
