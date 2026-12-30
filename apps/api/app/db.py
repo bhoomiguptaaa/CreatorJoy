@@ -109,6 +109,30 @@ CREATE INDEX IF NOT EXISTS idx_retention_curves_owner_updated
     ON retention_curves(owner_id, updated_at DESC);
 """
 
+COMMENTS_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS video_comments (
+    id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_id     TEXT NOT NULL,
+    video_id     TEXT NOT NULL,
+    comment_id   TEXT NOT NULL,
+    author_label TEXT,
+    text         TEXT NOT NULL,
+    like_count   INT NOT NULL DEFAULT 0,
+    published_at TIMESTAMPTZ,
+    expires_at   TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '30 days'),
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_video_comments_owner_video_cid
+    ON video_comments(owner_id, video_id, comment_id);
+
+CREATE INDEX IF NOT EXISTS idx_video_comments_owner_video
+    ON video_comments(owner_id, video_id);
+
+CREATE INDEX IF NOT EXISTS idx_video_comments_expires
+    ON video_comments(expires_at);
+"""
+
 
 async def ensure_projects_table(pool: asyncpg.Pool) -> None:
     """Idempotently ensure the projects table and owner index exist."""
@@ -125,6 +149,11 @@ async def ensure_retention_curves_table(pool: asyncpg.Pool) -> None:
     await pool.execute(RETENTION_SCHEMA_SQL)
 
 
+async def ensure_comments_table(pool: asyncpg.Pool) -> None:
+    """Idempotently ensure the video_comments table and indexes exist."""
+    await pool.execute(COMMENTS_SCHEMA_SQL)
+
+
 @asynccontextmanager
 async def db_lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Open and close the asyncpg pool around the app lifecycle."""
@@ -138,6 +167,7 @@ async def db_lifespan(app: FastAPI) -> AsyncIterator[None]:
     await ensure_projects_table(pool)
     await ensure_channel_connections_table(pool)
     await ensure_retention_curves_table(pool)
+    await ensure_comments_table(pool)
     app.state.db_pool = pool
     try:
         yield

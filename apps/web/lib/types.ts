@@ -250,3 +250,48 @@ export interface PrepublishCheckResult {
   missing_data: string[];
   epistemic_note: string;
 }
+
+export interface CommentSourceItem {
+  comment_id: string;
+  author_label?: string | null;
+  text: string;
+  like_count: number;
+  published_at?: string | null;
+}
+
+export interface CommentInsightGroup {
+  topic: string;
+  count: number;
+  comments: CommentSourceItem[];
+}
+
+export interface CommentInsightsResult {
+  video_id: string;
+  total_comments: number;
+  questions: CommentInsightGroup[];
+  requests: CommentInsightGroup[];
+  praise_or_feedback: CommentInsightGroup[];
+  expires_at?: string | null;
+  retention_note: string;
+}
+
+export interface CommentInputItem {
+  comment_id?: string | null;
+  author_label?: string | null;
+  text: string;
+  like_count?: number;
+  published_at?: string | null;
+}
+
+export interface CommentsImportInput {
+  video_id: string;
+  comments?: CommentInputItem[];
+  raw_text?: string;
+}
+
+export interface CommentsImportResult {
+  video_id: string;
+  imported_count: number;
+  expires_at: string;
+  insights: CommentInsightsResult;
+}

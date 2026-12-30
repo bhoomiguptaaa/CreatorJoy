@@ -14,6 +14,9 @@ import type {
   ChannelAuthorizeResponse,
   ChannelConnection,
   ChannelSyncResponse,
+  CommentInsightsResult,
+  CommentsImportInput,
+  CommentsImportResult,
   IngestResponse,
   PrepublishCheckInput,
   PrepublishCheckResult,
@@ -362,6 +365,56 @@ export async function runPrepublishCheck(
     signal,
   });
   return jsonOrThrow<PrepublishCheckResult>(res);
+}
+
+export async function importVideoComments(
+  input: CommentsImportInput,
+  auth?: ProjectAuthOptions,
+  signal?: AbortSignal,
+): Promise<CommentsImportResult> {
+  const res = await fetch(`${API_BASE}/api/comments/import`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...buildProjectAuthHeaders(auth),
+    },
+    body: JSON.stringify(input),
+    signal,
+  });
+  return jsonOrThrow<CommentsImportResult>(res);
+}
+
+export async function getCommentInsights(
+  videoId: string,
+  auth?: ProjectAuthOptions,
+  signal?: AbortSignal,
+): Promise<CommentInsightsResult> {
+  const res = await fetch(
+    `${API_BASE}/api/comments/${encodeURIComponent(videoId)}/insights`,
+    {
+      headers: buildProjectAuthHeaders(auth),
+      signal,
+    },
+  );
+  return jsonOrThrow<CommentInsightsResult>(res);
+}
+
+export async function deleteVideoComments(
+  videoId: string,
+  auth?: ProjectAuthOptions,
+  signal?: AbortSignal,
+): Promise<{ deleted: boolean; video_id: string; deleted_count: number }> {
+  const res = await fetch(
+    `${API_BASE}/api/comments/${encodeURIComponent(videoId)}`,
+    {
+      method: "DELETE",
+      headers: buildProjectAuthHeaders(auth),
+      signal,
+    },
+  );
+  return jsonOrThrow<{ deleted: boolean; video_id: string; deleted_count: number }>(
+    res,
+  );
 }
 
 export { ApiError };

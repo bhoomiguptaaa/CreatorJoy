@@ -259,3 +259,51 @@ class PrepublishCheckOut(BaseModel):
     risk_flags: list[str]
     missing_data: list[str]
     epistemic_note: str
+
+
+# ─── Comment Insights (F11) ───────────────────────────────────────────────
+
+
+class CommentInput(BaseModel):
+    comment_id: str | None = Field(default=None, max_length=128)
+    author_label: str | None = Field(default=None, max_length=64)
+    text: str = Field(..., min_length=1, max_length=3000)
+    like_count: int = Field(default=0, ge=0, le=100_000_000)
+    published_at: datetime | None = None
+
+
+class CommentsImportRequest(BaseModel):
+    video_id: str = Field(..., min_length=1, max_length=300)
+    comments: list[CommentInput] | None = None
+    raw_text: str | None = Field(default=None, max_length=150_000)
+
+
+class CommentSourceItem(BaseModel):
+    comment_id: str
+    author_label: str | None = None
+    text: str
+    like_count: int
+    published_at: datetime | None = None
+
+
+class CommentInsightGroup(BaseModel):
+    topic: str
+    count: int
+    comments: list[CommentSourceItem]
+
+
+class CommentInsightsOut(BaseModel):
+    video_id: str
+    total_comments: int
+    questions: list[CommentInsightGroup]
+    requests: list[CommentInsightGroup]
+    praise_or_feedback: list[CommentInsightGroup]
+    expires_at: datetime | None = None
+    retention_note: str
+
+
+class CommentsImportOut(BaseModel):
+    video_id: str
+    imported_count: int
+    expires_at: datetime
+    insights: CommentInsightsOut

@@ -17,6 +17,7 @@ import { SavedProjects } from "@/components/SavedProjects";
 import { ConnectedChannelCard } from "@/components/ConnectedChannelCard";
 import { RetentionPanel } from "@/components/RetentionPanel";
 import { PrepublishPanel } from "@/components/PrepublishPanel";
+import { CommentInsightsPanel } from "@/components/CommentInsightsPanel";
 import {
   ApiError,
   buildChatUrl,
@@ -593,6 +594,14 @@ export default function Home() {
                   videoB={videoB}
                   ingesting={ingesting}
                   onSeek={handleCitationClick}
+                />
+              )}
+
+              {hasVideos && !ingesting && (
+                <CommentInsightsPanel
+                  videoA={videoA}
+                  videoB={videoB}
+                  ingesting={ingesting}
                 />
               )}
 
