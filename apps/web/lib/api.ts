@@ -26,6 +26,8 @@ import type {
   RetentionCurve,
   RetentionImportInput,
   ThreadHistoryResponse,
+  VisualHookAnalysis,
+  VisualHookAnalyzeInput,
   WatchDigestResult,
   WatchSnapshot,
   WatchSnapshotItemInput,
@@ -512,6 +514,54 @@ export async function getWatchDigest(
     signal,
   });
   return jsonOrThrow<WatchDigestResult>(res);
+}
+
+export async function analyzeVisualHooks(
+  input: VisualHookAnalyzeInput,
+  auth?: ProjectAuthOptions,
+  signal?: AbortSignal,
+): Promise<VisualHookAnalysis> {
+  const res = await fetch(`${API_BASE}/api/visual-hooks/analyze`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...buildProjectAuthHeaders(auth),
+    },
+    body: JSON.stringify(input),
+    signal,
+  });
+  return jsonOrThrow<VisualHookAnalysis>(res);
+}
+
+export async function getVisualHookAnalysis(
+  videoId: string,
+  auth?: ProjectAuthOptions,
+  signal?: AbortSignal,
+): Promise<VisualHookAnalysis> {
+  const res = await fetch(
+    `${API_BASE}/api/visual-hooks/${encodeURIComponent(videoId)}`,
+    {
+      headers: buildProjectAuthHeaders(auth),
+      signal,
+    },
+  );
+  return jsonOrThrow<VisualHookAnalysis>(res);
+}
+
+export async function deleteVisualHookAnalysis(
+  videoId: string,
+  auth?: ProjectAuthOptions,
+  signal?: AbortSignal,
+): Promise<{ deleted: boolean; video_id: string }> {
+  const res = await fetch(
+    `${API_BASE}/api/visual-hooks/${encodeURIComponent(videoId)}`,
+    {
+      method: "DELETE",
+      headers: buildProjectAuthHeaders(auth),
+      signal,
+    },
+  );
+  return jsonOrThrow<{ deleted: boolean; video_id: string }>(res);
 }
 
 export { ApiError };

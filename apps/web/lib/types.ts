@@ -390,3 +390,64 @@ export interface WatchDigestResult {
   missing_data: string[];
   epistemic_note: string;
 }
+
+export type VisualHookSource = "frames_json" | "manifest" | "youtube_thumbs";
+export type HookPacingTag =
+  | "pattern_interrupt"
+  | "proof_flash"
+  | "question_card"
+  | "static_intro";
+
+export interface VisualHookFrameInput {
+  t_sec: number;
+  scene_cut_score?: number;
+  ocr_summary?: string;
+  framing_note?: string;
+  hook_pattern_tag?: HookPacingTag | null;
+}
+
+export interface VisualHookAnalyzeInput {
+  video_id: string;
+  source?: VisualHookSource;
+  window_seconds?: number;
+  frames?: VisualHookFrameInput[];
+  timestamps_sec?: number[];
+}
+
+export interface VisualHookFrame {
+  t_sec: number;
+  scene_cut_score: number;
+  is_scene_cut: boolean;
+  ocr_summary: string;
+  framing_note: string;
+  hook_pattern_tag: HookPacingTag;
+  citation_tag: string;
+}
+
+export interface VisualHookSummary {
+  frame_count: number;
+  scene_cut_count: number;
+  cut_density_per_10s: number;
+  dominant_pacing_tag: HookPacingTag;
+  earliest_payoff_sec?: number | null;
+  earliest_payoff_note?: string | null;
+  ocr_frame_count: number;
+  aligned_drop_offs: RetentionDropOff[];
+  observations: string[];
+}
+
+export interface VisualHookAnalysis {
+  id: string;
+  owner_id: string;
+  video_id: string;
+  source: VisualHookSource;
+  window_seconds: number;
+  frames: VisualHookFrame[];
+  summary: VisualHookSummary;
+  missing_data: string[];
+  epistemic_note: string;
+  retention_days: number;
+  created_at: string;
+  updated_at: string;
+  expires_at: string;
+}

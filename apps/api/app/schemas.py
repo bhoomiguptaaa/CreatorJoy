@@ -411,3 +411,69 @@ class WatchDigestOut(BaseModel):
     groups: list[WatchDigestGroup]
     missing_data: list[str]
     epistemic_note: str
+
+
+# ─── Visual Hook Analysis (F14) ───────────────────────────────────────────
+
+
+VisualHookSource = Literal["frames_json", "manifest", "youtube_thumbs"]
+HookPacingTag = Literal[
+    "pattern_interrupt",
+    "proof_flash",
+    "question_card",
+    "static_intro",
+]
+
+
+class VisualHookFrameInput(BaseModel):
+    t_sec: float = Field(..., ge=0.0, le=120.0)
+    scene_cut_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    ocr_summary: str = Field(default="", max_length=400)
+    framing_note: str = Field(default="", max_length=300)
+    hook_pattern_tag: HookPacingTag | None = None
+
+
+class VisualHookAnalyzeRequest(BaseModel):
+    video_id: str = Field(..., min_length=1, max_length=300)
+    source: VisualHookSource = "frames_json"
+    window_seconds: int = Field(default=30, ge=5, le=120)
+    frames: list[VisualHookFrameInput] | None = None
+    timestamps_sec: list[float] | None = None
+
+
+class VisualHookFrameOut(BaseModel):
+    t_sec: float
+    scene_cut_score: float
+    is_scene_cut: bool
+    ocr_summary: str
+    framing_note: str
+    hook_pattern_tag: HookPacingTag
+    citation_tag: str
+
+
+class VisualHookSummaryOut(BaseModel):
+    frame_count: int
+    scene_cut_count: int
+    cut_density_per_10s: float
+    dominant_pacing_tag: HookPacingTag
+    earliest_payoff_sec: float | None = None
+    earliest_payoff_note: str | None = None
+    ocr_frame_count: int
+    aligned_drop_offs: list[RetentionDropOff] = []
+    observations: list[str]
+
+
+class VisualHookAnalysisOut(BaseModel):
+    id: str
+    owner_id: str
+    video_id: str
+    source: VisualHookSource
+    window_seconds: int
+    frames: list[VisualHookFrameOut]
+    summary: VisualHookSummaryOut
+    missing_data: list[str]
+    epistemic_note: str
+    retention_days: int
+    created_at: datetime
+    updated_at: datetime
+    expires_at: datetime

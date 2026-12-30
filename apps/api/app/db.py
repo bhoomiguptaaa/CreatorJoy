@@ -163,6 +163,27 @@ CREATE INDEX IF NOT EXISTS idx_watch_snapshots_owner_target_exp
     ON watch_snapshots(owner_id, target_id, expires_at);
 """
 
+VISUAL_HOOKS_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS visual_hook_analyses (
+    id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_id       TEXT NOT NULL,
+    video_id       TEXT NOT NULL,
+    source         TEXT NOT NULL CHECK (source IN ('frames_json', 'manifest', 'youtube_thumbs')),
+    window_seconds INTEGER NOT NULL DEFAULT 30 CHECK (window_seconds BETWEEN 5 AND 120),
+    frames_json    JSONB NOT NULL,
+    summary_json   JSONB NOT NULL,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    expires_at     TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '30 days')
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_visual_hooks_owner_video
+    ON visual_hook_analyses(owner_id, video_id);
+
+CREATE INDEX IF NOT EXISTS idx_visual_hooks_owner_expiry
+    ON visual_hook_analyses (owner_id, expires_at DESC);
+"""
+
 
 async def ensure_projects_table(pool: asyncpg.Pool) -> None:
     """Idempotently ensure the projects table and owner index exist."""
@@ -189,6 +210,11 @@ async def ensure_watch_tables(pool: asyncpg.Pool) -> None:
     await pool.execute(WATCH_SCHEMA_SQL)
 
 
+async def ensure_visual_hooks_table(pool: asyncpg.Pool) -> None:
+    """Idempotently ensure visual_hook_analyses table and indexes exist."""
+    await pool.execute(VISUAL_HOOKS_SCHEMA_SQL)
+
+
 @asynccontextmanager
 async def db_lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Open and close the asyncpg pool around the app lifecycle."""
@@ -204,6 +230,7 @@ async def db_lifespan(app: FastAPI) -> AsyncIterator[None]:
     await ensure_retention_curves_table(pool)
     await ensure_comments_table(pool)
     await ensure_watch_tables(pool)
+    await ensure_visual_hooks_table(pool)
     app.state.db_pool = pool
     try:
         yield
