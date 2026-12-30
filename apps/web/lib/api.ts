@@ -11,6 +11,7 @@
 // CORS is preconfigured on the backend for http://localhost:3000.
 
 import type {
+  ChannelAuditResult,
   ChannelAuthorizeResponse,
   ChannelConnection,
   ChannelSyncResponse,
@@ -415,6 +416,24 @@ export async function deleteVideoComments(
   return jsonOrThrow<{ deleted: boolean; video_id: string; deleted_count: number }>(
     res,
   );
+}
+
+export async function runChannelAudit(
+  connectionId: string,
+  limit = 30,
+  auth?: ProjectAuthOptions,
+  signal?: AbortSignal,
+): Promise<ChannelAuditResult> {
+  const qs = new URLSearchParams({ limit: String(limit) });
+  const res = await fetch(
+    `${API_BASE}/api/channels/${encodeURIComponent(connectionId)}/audit?${qs.toString()}`,
+    {
+      method: "POST",
+      headers: buildProjectAuthHeaders(auth),
+      signal,
+    },
+  );
+  return jsonOrThrow<ChannelAuditResult>(res);
 }
 
 export { ApiError };

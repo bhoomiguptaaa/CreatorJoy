@@ -15,6 +15,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { SavedProjects } from "@/components/SavedProjects";
 import { ConnectedChannelCard } from "@/components/ConnectedChannelCard";
+import { ChannelAuditPanel } from "@/components/ChannelAuditPanel";
 import { RetentionPanel } from "@/components/RetentionPanel";
 import { PrepublishPanel } from "@/components/PrepublishPanel";
 import { CommentInsightsPanel } from "@/components/CommentInsightsPanel";
@@ -618,6 +619,27 @@ export default function Home() {
               )}
 
               {!ingesting && <ConnectedChannelCard disabled={ingesting} />}
+
+              {!ingesting && (
+                <ChannelAuditPanel
+                  disabled={ingesting}
+                  onSeekVideoTimestamp={(targetVideoId, seconds) => {
+                    if (videoA?.video_id === targetVideoId) {
+                      handleCitationClick("A", seconds);
+                    } else if (videoB?.video_id === targetVideoId) {
+                      handleCitationClick("B", seconds);
+                    } else {
+                      window.open(
+                        `https://www.youtube.com/watch?v=${encodeURIComponent(
+                          targetVideoId
+                        )}&t=${Math.floor(seconds)}s`,
+                        "_blank",
+                        "noopener,noreferrer"
+                      );
+                    }
+                  }}
+                />
+              )}
 
               {!ingesting && <PrepublishPanel disabled={ingesting} />}
 

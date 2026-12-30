@@ -307,3 +307,46 @@ class CommentsImportOut(BaseModel):
     imported_count: int
     expires_at: datetime
     insights: CommentInsightsOut
+
+
+# ─── Channel Audit Across 20–50 Videos (F12) ──────────────────────────────
+
+
+class ChannelAuditExample(BaseModel):
+    video_id: str
+    title: str
+    metric_label: str
+    metric_value: float
+    citation_tag: str | None = None
+
+
+class ChannelAuditDistribution(BaseModel):
+    video_count: int
+    median_views: float
+    q1_views: float
+    q3_views: float
+    iqr_views: float
+    median_engagement_rate: float
+    top_quartile_avg_views: float
+    bottom_quartile_avg_views: float
+    top_examples: list[ChannelAuditExample]
+    bottom_examples: list[ChannelAuditExample]
+
+
+class ChannelAuditPattern(BaseModel):
+    pattern_type: Literal["distribution", "title_format", "retention_dropoff"]
+    summary: str
+    sample_size: int
+    examples: list[ChannelAuditExample]
+
+
+class ChannelAuditOut(BaseModel):
+    connection_id: str
+    channel_id: str
+    channel_title: str
+    audited_video_count: int
+    requested_limit: int
+    distribution: ChannelAuditDistribution
+    patterns: list[ChannelAuditPattern]
+    missing_data: list[str]
+    epistemic_note: str

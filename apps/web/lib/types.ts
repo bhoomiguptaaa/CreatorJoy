@@ -295,3 +295,43 @@ export interface CommentsImportResult {
   expires_at: string;
   insights: CommentInsightsResult;
 }
+
+export interface ChannelAuditExample {
+  video_id: string;
+  title: string;
+  metric_label: string;
+  metric_value: number;
+  citation_tag?: string | null;
+}
+
+export interface ChannelAuditDistribution {
+  video_count: number;
+  median_views: number;
+  q1_views: number;
+  q3_views: number;
+  iqr_views: number;
+  median_engagement_rate: number;
+  top_quartile_avg_views: number;
+  bottom_quartile_avg_views: number;
+  top_examples: ChannelAuditExample[];
+  bottom_examples: ChannelAuditExample[];
+}
+
+export interface ChannelAuditPattern {
+  pattern_type: "distribution" | "title_format" | "retention_dropoff";
+  summary: string;
+  sample_size: number;
+  examples: ChannelAuditExample[];
+}
+
+export interface ChannelAuditResult {
+  connection_id: string;
+  channel_id: string;
+  channel_title: string;
+  audited_video_count: number;
+  requested_limit: number;
+  distribution: ChannelAuditDistribution;
+  patterns: ChannelAuditPattern[];
+  missing_data: string[];
+  epistemic_note: string;
+}

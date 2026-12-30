@@ -25,6 +25,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     async with db_lifespan(app), embedder_lifespan(app):
         # Mount routers after dependencies are ready
         from app.routes import (
+            channel_audit,
             channels,
             chat,
             comments,
@@ -42,6 +43,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.include_router(threads.router, prefix="/api", tags=["threads"])
         app.include_router(projects.router, prefix="/api", tags=["projects"])
         app.include_router(channels.router, prefix="/api", tags=["channels"])
+        app.include_router(channel_audit.router, prefix="/api", tags=["channels"])
         app.include_router(retention.router, prefix="/api", tags=["retention"])
         app.include_router(prepublish.router, prefix="/api", tags=["prepublish"])
         app.include_router(comments.router, prefix="/api", tags=["comments"])
